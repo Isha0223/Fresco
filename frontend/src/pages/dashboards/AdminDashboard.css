@@ -1,0 +1,245 @@
+/* GLOBAL RESET & LIGHT MATTE THEME */
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  padding: 0;
+  font-family: 'Inter', 'Segoe UI', Roboto, sans-serif;
+  background-color: #f8fafc; /* Very light matte slate background */
+  color: #334155;
+  line-height: 1.6;
+}
+
+/* AUTH PAGE - Soft Blue Gradient */
+.auth-page-container {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  height: 100vh;
+  background: linear-gradient(135deg, #e2e8f0, #f1f5f9);
+}
+
+.auth-card {
+  background: #ffffff;
+  padding: 40px;
+  width: 100%;
+  max-width: 400px;
+  border-radius: 20px;
+  box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.05);
+  text-align: center;
+  border: 1px solid #e2e8f0;
+}
+
+/* DASHBOARD HEADER (NGO View) */
+.header-card {
+  background: #ffffff;
+  padding: 20px 30px;
+  border-radius: 16px;
+  border: 1px solid #e2e8f0;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 25px;
+}
+
+.header-info h1 {
+  margin: 0;
+  font-size: 1.5rem;
+  color: #0f172a;
+}
+
+.header-info p {
+  margin: 5px 0 0 0;
+  font-size: 14px;
+  color: #64748b;
+}
+
+.priority-badge {
+  color: #ef4444;
+  font-weight: 700;
+}
+
+.trust-score {
+  font-weight: 600;
+  color: #64748b;
+}
+
+.trust-score span {
+  color: #10b981; /* Green for score */
+}
+
+/* NAVIGATION PILLS */
+.nav-pills {
+  display: flex;
+  gap: 12px;
+  margin-bottom: 30px;
+  overflow-x: auto;
+  padding-bottom: 5px;
+}
+
+.nav-pill {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  padding: 8px 20px;
+  border-radius: 50px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #475569;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.2s;
+}
+
+.nav-pill:hover {
+  background: #f1f5f9;
+}
+
+.nav-pill.active {
+  background: #14b8a6; /* Teal color from your image */
+  color: #ffffff;
+  border-color: #14b8a6;
+}
+
+/* ADMIN CONTAINER & SIDEBAR */
+.admin-container {
+  display: flex;
+  min-height: 100vh;
+  background-color: #f8fafc;
+}
+
+.admin-container aside {
+  background: #ffffff; 
+  color: #1e293b;
+  width: 260px;
+  padding: 25px;
+  display: flex;
+  flex-direction: column;
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  border-right: 1px solid #e2e8f0;
+}
+
+.admin-container aside h2 {
+  color: #0ea5e9;
+  font-size: 1.25rem;
+  font-weight: 700;
+  margin-bottom: 30px;
+}
+
+.admin-container aside button {
+  background: transparent;
+  color: #64748b;
+  border: none;
+  padding: 12px 15px;
+  text-align: left;
+  cursor: pointer;
+  border-radius: 10px;
+  margin-bottom: 6px;
+  font-size: 14px;
+  font-weight: 500;
+  transition: all 0.2s ease;
+}
+
+.admin-container aside button:hover, 
+.admin-container aside button.active {
+  background: #f0f9ff;
+  color: #0369a1;
+}
+
+/* MAIN CONTENT CARDS */
+main {
+  flex-grow: 1;
+  padding: 30px 40px;
+}
+
+.view-card {
+  background: #ffffff;
+  padding: 30px;
+  border-radius: 16px;
+  border: 1px solid #e2e8f0;
+  box-shadow: 0 1px 3px rgba(0,0,0,0.02);
+}
+
+/* COMPLAINT & FEEDBACK ITEMS */
+.complaint-card {
+  background: #ffffff;
+  border-radius: 12px;
+  padding: 20px;
+  margin-bottom: 15px;
+  border: 1px solid #fee2e2;
+  border-left: 6px solid #ef4444; 
+}
+
+.complaint-card.feedback {
+  border: 1px solid #dcfce7;
+  border-left: 6px solid #22c55e;
+}
+
+/* INPUTS */
+textarea {
+  width: 100%;
+  min-height: 150px;
+  border-radius: 12px;
+  border: 1px solid #cbd5e1;
+  padding: 15px;
+  font-size: 14px;
+  background-color: #fcfcfc;
+  outline: none;
+  resize: vertical;
+}
+
+textarea:focus {
+  border-color: #0ea5e9;
+  background-color: #fff;
+}
+
+/* BUTTONS */
+.btn-primary {
+  background: #334155; /* Dark Slate to match "Send to Admin" */
+  color: white;
+  border: none;
+  padding: 12px 24px;
+  border-radius: 8px;
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 14px;
+  transition: opacity 0.2s;
+}
+
+.btn-primary:hover {
+  opacity: 0.9;
+}
+
+.btn-resolve {
+  background: #10b981;
+  color: white;
+  border: none;
+  padding: 8px 18px;
+  border-radius: 8px;
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+/* ALERTS (Top Right Notifications) */
+.alert-pill {
+  background: #fffbeb; /* Light amber */
+  border: 1px solid #fde68a;
+  padding: 6px 15px;
+  border-radius: 20px;
+  font-size: 12px;
+  color: #92400e;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* RESPONSIVE */
+@media (max-width: 768px) {
+  .admin-container { flex-direction: column; }
+  .admin-container aside { width: 100%; height: auto; border-right: none; border-bottom: 1px solid #e2e8f0; }
+  .header-card { flex-direction: column; align-items: flex-start; gap: 15px; }
+}

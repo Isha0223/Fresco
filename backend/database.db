@@ -1,0 +1,54 @@
+from app import app, db
+from models import User, Booking, FoodListing, MenuItem, InventoryItem
+
+with app.app_context():
+    # 1. Clear existing data (Optional: only if you want a fresh start)
+    db.drop_all()
+    db.create_all()
+
+    # 2. Add Sample Users (Matching your Admin Management Screen)
+    u1 = User(name="John Doe", role="Regular Users", status="Active", verified=True)
+    u2 = User(name="Royal Catering", role="Caterer", status="Active", verified=True)
+    u3 = User(name="Helping Hands", role="NGO", status="Active", verified=True)
+    
+    # 3. Add Sample Booking (Matching your Receipt/Orders Screen)
+    b1 = Booking(
+        id="BK-1775558300092", 
+        customer="abc", 
+        event="birthday", 
+        date="07/04/2026", 
+        total_paid=5175.00, 
+        method="UPI"
+    )
+    
+    # 4. Add Sample Food Listings (For the Food Control Panel)
+    f1 = FoodListing(
+        item_name="Paneer Butter Masala", 
+        quantity="10kg", 
+        expiry_time="2hrs", 
+        status="Approved", 
+        ai_flag="Popular 🔥"
+    )
+    f2 = FoodListing(
+        item_name="Mixed Veg", 
+        quantity="5kg", 
+        expiry_time="30mins", 
+        status="Pending", 
+        ai_flag="Expiring Soon 🚨"
+    )
+
+    # 5. Add Sample Menu Items (For menumanagement.js)
+    m1 = MenuItem(name="Veg Biryani", price=250.0, category="Main Course")
+    m2 = MenuItem(name="Spring Rolls", price=120.0, category="Starters")
+    m3 = MenuItem(name="Gulab Jamun", price=80.0, category="Dessert")
+
+    # 6. Add Sample Inventory (For inventory.js & AI Alerts)
+    i1 = InventoryItem(item_name="Basmati Rice", stock_level=100, reorder_point=20)
+    i2 = InventoryItem(item_name="Cooking Oil", stock_level=5, reorder_point=10) # This will trigger "Low Stock 🚨"
+    i3 = InventoryItem(item_name="Paneer", stock_level=15, reorder_point=15) # This will trigger "Low Stock 🚨"
+
+    # Commit all to database.db
+    db.session.add_all([u1, u2, u3, b1, f1, f2, m1, m2, m3, i1, i2, i3])
+    db.session.commit()
+    
+    print("✅ Database initialized with Management data!")
