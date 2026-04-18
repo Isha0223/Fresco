@@ -77,6 +77,10 @@ const NgoDashboard = () => {
           lat: item.lat || 15.37,
           lng: item.lng || 75.13,
           locationName: item.location || item.locationName || "Hubballi Area",
+          preparedDate: item.preparedDate || "N/A",
+          prepTime: item.prepTime || "N/A",
+          freshnessHours: item.freshnessHours || "4",
+          donorName: item.donorName || "Unknown",
           foodImage: item.image || item.foodImage || "https://via.placeholder.com/300x200?text=No+Image+Provided"
         }))
         .filter(item => {
@@ -274,13 +278,20 @@ const NgoDashboard = () => {
 
         {/* Food List */}
         {activeTab === "food" && (
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(300px, 1fr))", gap: "20px" }}>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(320px, 1fr))", gap: "20px" }}>
             {foodListings.map(item => (
               <div key={item.id} style={{ background: "#fff", borderRadius: "12px", padding: "15px", boxShadow: "0 4px 6px rgba(0,0,0,0.05)" }}>
                 <img src={item.foodImage} alt={item.name} style={{ width: "100%", height: "180px", objectFit: "cover", borderRadius: "8px", background: "#eee" }} />
-                <h3>{item.name}</h3>
-                <p>📦 Qty: <strong>{item.qty}</strong></p>
-                <p>📍 {item.locationName}</p>
+                <h3 style={{margin: "10px 0"}}>{item.name}</h3>
+                <p style={{margin: "5px 0"}}>📦 Qty: <strong>{item.qty}</strong></p>
+                <p style={{margin: "5px 0", fontSize: "13px", color: "#666"}}>👨‍🍳 From: <strong>{item.donorName}</strong></p>
+                <p style={{margin: "8px 0", fontSize: "13px", color: "#475569", background: "#f0fdf4", padding: "6px", borderRadius: "5px", border: "1px solid #bbf7d0"}}>
+                  <strong>🕐 Prepared:</strong> {item.preparedDate} at {item.prepTime}
+                </p>
+                <p style={{margin: "8px 0", fontSize: "13px", color: "#92400e", background: "#fffbeb", padding: "6px", borderRadius: "5px", border: "1px solid #fcd34d"}}>
+                  <strong>⏱️ Fresh For:</strong> {item.freshnessHours} hours
+                </p>
+                <p style={{margin: "5px 0"}}>📍 {item.locationName}</p>
                 <button onClick={() => setMapLocation(item)} style={{ color: "#2a9d8f", background: "none", border: "none", cursor: "pointer", textDecoration: "underline", padding: "5px 0", fontSize: "14px" }}>🛰️ View Route & Directions</button>
                 <button onClick={() => setInspectingItem(item)} style={{ width: "100%", padding: "12px", marginTop: "10px", background: "#264653", color: "#fff", borderRadius: "8px", border: "none", cursor: "pointer", fontWeight: "bold" }}>Inspect & Claim</button>
               </div>
@@ -387,9 +398,22 @@ const NgoDashboard = () => {
         {/* AI Audit Modal */}
         {inspectingItem && (
           <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.8)", display: "flex", justifyContent: "center", alignItems: "center", zIndex: 3000 }}>
-            <div style={{ background: "#fff", width: "400px", borderRadius: "15px", padding: "25px", textAlign: "center" }}>
+            <div style={{ background: "#fff", width: "450px", borderRadius: "15px", padding: "25px", textAlign: "center", maxHeight: "90vh", overflowY: "auto" }}>
               <h2>AI Freshness Audit</h2>
               <img src={inspectingItem.foodImage} alt="audit" style={{ width: "100%", height: "200px", borderRadius: "10px", objectFit: "cover" }} />
+              
+              <div style={{ background: "#f8fafc", padding: "15px", borderRadius: "10px", margin: "15px 0", textAlign: "left" }}>
+                <h4 style={{margin: "0 0 10px 0", color: "#1e293b"}}>📋 Food Details</h4>
+                <p style={{margin: "6px 0", fontSize: "14px"}}><strong>Item:</strong> {inspectingItem.name}</p>
+                <p style={{margin: "6px 0", fontSize: "14px"}}><strong>Qty:</strong> {inspectingItem.qty}</p>
+                <p style={{margin: "6px 0", fontSize: "14px"}}><strong>From:</strong> {inspectingItem.donorName}</p>
+                <p style={{margin: "8px 0", fontSize: "13px", color: "#475569", background: "#f0fdf4", padding: "8px", borderRadius: "5px", border: "1px solid #bbf7d0"}}>
+                  <strong>🕐 Prepared:</strong> {inspectingItem.preparedDate} at {inspectingItem.prepTime}
+                </p>
+                <p style={{margin: "8px 0", fontSize: "13px", color: "#92400e", background: "#fffbeb", padding: "8px", borderRadius: "5px", border: "1px solid #fcd34d"}}>
+                  <strong>⏱️ Fresh For:</strong> {inspectingItem.freshnessHours} hours
+                </p>
+              </div>
               
               <div style={{ margin: "20px 0", minHeight: "60px" }}>
                 {!aiAnalysis && !isScanning && <button onClick={runAiScan} style={{ padding: "10px 20px", background: "#2a9d8f", color: "#fff", border: "none", borderRadius: "5px", cursor: "pointer" }}>Start AI Scan</button>}

@@ -40,6 +40,7 @@ def create_app():
         from controllers.booking import booking_bp
         from controllers.notifications import notifications_bp
         from controllers.dashboard_controller import dashboard_bp
+        from routes.authenticity import authenticity_bp
 
         blueprints = [
             (auth_bp, '/api/auth'),
@@ -51,7 +52,8 @@ def create_app():
             (caterer_bp, '/api/caterer'),
             (booking_bp, '/api/booking'),
             (notifications_bp, '/api/notifications'),
-            (dashboard_bp, '/api/dashboard')
+            (dashboard_bp, '/api/dashboard'),
+            (authenticity_bp, '/api/authenticity')
         ]
 
         for bp, prefix in blueprints:

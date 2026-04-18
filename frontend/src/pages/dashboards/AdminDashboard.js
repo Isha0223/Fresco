@@ -86,6 +86,8 @@ const AdminDashboard = () => {
       provider: "Main Kitchen", 
       freshness: "95%", 
       prepTime: "12:00 PM",
+      preparedDate: "2024-01-15",
+      freshnessHours: "4",
       location: "Vidyanagar, Hubballi",
       image: null
     }
@@ -100,6 +102,8 @@ const AdminDashboard = () => {
     foodName: '', 
     quantity: '', 
     prepTime: '', 
+    preparedDate: '',
+    freshnessHours: '',
     description: '', 
     freshnessScore: null,
     donorName: '', 
@@ -181,7 +185,9 @@ const AdminDashboard = () => {
       qty: newDonation.quantity,
       type: "Meal",
       freshness: parseInt(newDonation.freshnessScore) || 80,
-      prepTime: new Date().toISOString(),
+      prepTime: newDonation.prepTime || new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      preparedDate: newDonation.preparedDate || new Date().toISOString().split('T')[0],
+      freshnessHours: newDonation.freshnessHours || "4",
       image: imageBase64,
       distance: Math.floor(Math.random() * 5) + 1,
       donorName: newDonation.donorName || "General Admin", 
@@ -198,13 +204,15 @@ const AdminDashboard = () => {
       quantity: newFood.qty,
       freshness: newFood.freshness + "%",
       prepTime: newFood.prepTime,
+      preparedDate: newFood.preparedDate,
+      freshnessHours: newFood.freshnessHours,
       image: newFood.image,
       donorName: newFood.donorName,
       location: newFood.location
     };
 
     setDonationList([donation, ...donationList]);
-    setNewDonation({ foodName: '', quantity: '', prepTime: '', description: '', freshnessScore: null, donorName: '', location: '' });
+    setNewDonation({ foodName: '', quantity: '', prepTime: '', preparedDate: '', freshnessHours: '', description: '', freshnessScore: null, donorName: '', location: '' });
     setSelectedImage(null);
     setImageBase64(null);
     alert("✅ Food uploaded! Details including Donor & Location are now visible to NGOs.");
@@ -331,6 +339,12 @@ const AdminDashboard = () => {
                     <div className="card-content" style={{ padding: '20px' }}>
                       <h4 style={{ margin: '0 0 10px 0', color: '#0f172a' }}>{d.foodName}</h4>
                       <p style={{ fontSize: '14px', margin: '5px 0', color: '#64748b' }}><strong>Qty:</strong> {d.quantity} | <strong>Freshness:</strong> {d.freshness}</p>
+                      <p style={{ fontSize: '13px', margin: '8px 0', color: '#475569', background: '#f0fdf4', padding: '8px', borderRadius: '6px', border: '1px solid #bbf7d0' }}>
+                        <strong>🕐 Prepared:</strong> {d.preparedDate} at {d.prepTime}
+                      </p>
+                      <p style={{ fontSize: '13px', margin: '8px 0', color: '#92400e', background: '#fffbeb', padding: '8px', borderRadius: '6px', border: '1px solid #fcd34d' }}>
+                        <strong>⏱️ Fresh For:</strong> {d.freshnessHours} hours
+                      </p>
                       <p style={{ fontSize: '13px', margin: '5px 0', color: '#94a3b8' }}>📍 {d.location || 'Unknown'}</p>
                       <div style={{ marginTop: '15px', paddingTop: '10px', borderTop: '1px solid #f1f5f9', color: '#2a9d8f', fontWeight: '600', fontSize: '13px' }}>
                         By: {d.donorName || 'Admin'}
@@ -359,6 +373,22 @@ const AdminDashboard = () => {
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '15px' }}>
                   <input type="text" placeholder="Food Name" value={newDonation.foodName} onChange={e => setNewDonation({...newDonation, foodName: e.target.value})} required style={{ padding: '12px', borderRadius: '8px', border: '1px solid #cbd5e1' }} />
                   <input type="text" placeholder="Quantity (e.g. 10kg)" value={newDonation.quantity} onChange={e => setNewDonation({...newDonation, quantity: e.target.value})} required style={{ padding: '12px', borderRadius: '8px', border: '1px solid #cbd5e1' }} />
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '15px' }}>
+                  <div>
+                    <label style={{ fontSize: '12px', color: '#64748b', fontWeight: '600', marginBottom: '5px', display: 'block' }}>Prepared Date</label>
+                    <input type="date" value={newDonation.preparedDate} onChange={e => setNewDonation({...newDonation, preparedDate: e.target.value})} required style={{ padding: '12px', borderRadius: '8px', border: '1px solid #cbd5e1', width: '100%' }} />
+                  </div>
+                  <div>
+                    <label style={{ fontSize: '12px', color: '#64748b', fontWeight: '600', marginBottom: '5px', display: 'block' }}>Prepared Time</label>
+                    <input type="time" value={newDonation.prepTime} onChange={e => setNewDonation({...newDonation, prepTime: e.target.value})} required style={{ padding: '12px', borderRadius: '8px', border: '1px solid #cbd5e1', width: '100%' }} />
+                  </div>
+                </div>
+
+                <div>
+                  <label style={{ fontSize: '12px', color: '#64748b', fontWeight: '600', marginBottom: '5px', display: 'block' }}>Fresh Duration (Hours)</label>
+                  <input type="number" placeholder="e.g. 4 hours" min="1" max="24" value={newDonation.freshnessHours} onChange={e => setNewDonation({...newDonation, freshnessHours: e.target.value})} required style={{ padding: '12px', borderRadius: '8px', border: '1px solid #cbd5e1', width: '100%' }} />
                 </div>
 
                 <input type="text" placeholder="Donor Name (Caterer/Hotel)" value={newDonation.donorName} onChange={e => setNewDonation({...newDonation, donorName: e.target.value})} required style={{ padding: '12px', borderRadius: '8px', border: '1px solid #cbd5e1' }} />
