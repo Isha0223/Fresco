@@ -1,8 +1,10 @@
 import jwt
 import datetime
+import bcrypt
 from flask import Blueprint, request, jsonify
-from models.user import User  # Ensure this file exists in models/ folder
+from models.user import User  
 from models import db
+from database import users_collection # ✅ Sync with MongoDB for AI features
 
 auth_bp = Blueprint('auth', __name__)
 SECRET_KEY = "your_super_secret_key" 
@@ -10,31 +12,138 @@ SECRET_KEY = "your_super_secret_key"
 @auth_bp.route('/register', methods=['POST'])
 def register():
     data = request.get_json()
-    
-    if not data or not data.get('email') or not data.get('password'):
-        return jsonify({"message": "Missing email or password"}), 400
+    if not data:
+        return jsonify({"message": "No data provided"}), 400
 
-    if User.query.filter_by(email=data.get('email')).first():
-        return jsonify({"message": "User already exists"}), 400
+    email = data.get('email', '').strip().lower()
+    password = data.get('password')
+    role = data.get('role')
+
+    if not email or not password or not role:
+        return jsonify({"message": "Missing email, password, or role"}), 400
+
+    # Ensure email is unique across the entire system
+    if User.query.filter_by(email=email).first():
+        return jsonify({"message": "User with this email already exists"}), 400
     
-    new_user = User(username=data.get('username'), email=data.get('email'))
-    new_user.set_password(data.get('password'))
+    new_user = User(
+        name=data.get('name', email.split('@')[0]),
+        email=email,
+        phone=data.get('phone'),
+        role=role,
+        username=data.get('username', email.split('@')[0])
+    )
+    new_user.set_password(password)
     
-    db.session.add(new_user)
-    db.session.commit()
-    return jsonify({"message": "User registered successfully"}), 201
+    try:
+        db.session.add(new_user)
+        db.session.commit()
+        
+        # ✅ Sync with MongoDB for AI Image Scanning & Logistics
+        if users_collection is not None:
+            users_collection.update_one(
+                {"email": new_user.email},
+                {"$set": {
+                    "name": new_user.name,
+                    "email": new_user.email,
+                    "password": new_user.password, # SQLite hash (Werkzeug)
+                    "role": new_user.role,
+                    "phone": new_user.phone,
+                    "status": "Active"
+                }},
+                upsert=True
+            )
+            
+    except Exception as e:
+        db.session.rollback()
+        return jsonify({"message": "Database error", "details": str(e)}), 500
+        
+    return jsonify({"message": "User registered successfully", "user": {"id": new_user.id, "name": new_user.name, "role": new_user.role}}), 201
 
 @auth_bp.route('/login', methods=['POST'])
 def login():
     data = request.get_json()
-    user = User.query.filter_by(email=data.get('email')).first()
+    if not data:
+        return jsonify({"message": "No data provided"}), 400
 
-    if user and user.check_password(data.get('password')):
+    email = data.get('email', '').strip().lower()
+    password = data.get('password')
+    role = data.get('role')
+
+    if not email or not password:
+        return jsonify({"message": "Missing email or password"}), 400
+
+    if not role:
+        return jsonify({"message": "Role is required"}), 400
+
+    # 1. Primary Auth: Check SQLite
+    user = User.query.filter_by(email=email).first()
+    
+    # 2. Secondary Auth: Fallback to MongoDB (Migration logic for legacy users)
+    if not user and users_collection is not None:
+        legacy_user = users_collection.find_one({"email": email})
+        if legacy_user:
+            # Check password using legacy Bcrypt (previously used in app.py)
+            stored_hash = legacy_user.get('password')
+            try:
+                if bcrypt.checkpw(password.encode('utf-8'), stored_hash.encode('utf-8')):
+                    # MIGRATION: User exists in Mongo but not SQL. Create SQL record.
+                    user = User(
+                        name=legacy_user.get('name', email.split('@')[0]),
+                        email=email,
+                        role=legacy_user.get('role', 'User'),
+                        status='Active'
+                    )
+                    user.set_password(password) # Re-hash with Werkzeug
+                    db.session.add(user)
+                    db.session.commit()
+                    print(f"[MIGRATION] User {email} migrated from Mongo to SQL successfully.")
+            except Exception as e:
+                print(f"[ERROR] Legacy login failed for {email}: {e}")
+
+    # 3. Final Verification
+    is_authenticated = False
+    if user:
+        try:
+            # Try Werkzeug Hashing (Standard)
+            if user.check_password(password):
+                is_authenticated = True
+            # Try Bcrypt Fallback (for SQL users created by old app.py)
+            elif bcrypt.checkpw(password.encode('utf-8'), user.password.encode('utf-8')):
+                is_authenticated = True
+                # Migrate to Werkzeug for future speed
+                user.set_password(password)
+                db.session.commit()
+            # Try Plain-Text Fallback (Last resort for manual DB entries)
+            elif user.password == password:
+                is_authenticated = True
+                # Automatically hash it now
+                user.set_password(password)
+                db.session.commit()
+                print(f"[SECURITY] Plain-text password for {email} has been hashed.")
+        except Exception as e:
+            # If Bcrypt check fails because of format, or other errors, check plain text
+            if user.password == password:
+                is_authenticated = True
+                user.set_password(password)
+                db.session.commit()
+
+    if is_authenticated:
+        # Check if the role matches the user's registered role
+        user_role = user.role.lower() if user.role else ''
+        login_role = role.lower() if role else ''
+        
+        if user_role != login_role:
+            return jsonify({"message": f"Wait! You are registered as an '{user.role.upper()}'. Please select '{user.role.upper()}' from the dropdown."}), 401
+        
+        # Success logic continues...
+        
         # Using modern timezone-aware datetime
         expiration = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=24)
         
         token = jwt.encode({
             'user_id': user.id,
+            'role': user.role,
             'exp': expiration
         }, SECRET_KEY, algorithm="HS256")
         
@@ -42,9 +151,10 @@ def login():
             "token": token,
             "user": {
                 "id": user.id, 
-                "username": user.username,
-                "email": user.email
+                "name": user.name,
+                "email": user.email,
+                "role": user.role # This role is what the frontend will use for redirection
             }
         }), 200
 
-    return jsonify({"message": "Invalid credentials"}), 401
+    return jsonify({"message": "Invalid email or password"}), 401

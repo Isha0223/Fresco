@@ -1,7 +1,17 @@
 import os
-from flask import Flask, jsonify, request  # Added 'request' here to fix your error
+from flask import Flask, jsonify, request, make_response
 from flask_cors import CORS
-from models import db 
+from flask_migrate import Migrate
+from pymongo import MongoClient
+import bcrypt   # ✅ added
+
+# Import SQLAlchemy db and models
+from models import db
+import models
+
+# ------------------ MONGODB SETUP ------------------
+from database import users_collection, db as mongo_db
+
 
 def create_app():
     app = Flask(__name__)
@@ -11,82 +21,66 @@ def create_app():
     app.config['SQLALCHEMY_DATABASE_URI'] = os.environ.get('DATABASE_URL') or \
         'sqlite:///' + os.path.join(basedir, 'fresco.db')
     app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
-    app.config['JSON_SORT_KEYS'] = False 
+    app.config['JSON_SORT_KEYS'] = False
     app.config['SECRET_KEY'] = os.environ.get('SECRET_KEY') or 'your_super_secret_key_here'
 
     # ------------------ EXTENSIONS ------------------
-    CORS(app, resources={r"/api/*": {"origins": "*"}})
-    db.init_app(app)
+    CORS(app,
+         supports_credentials=True,
+         origins=[
+             "http://localhost:3000",
+             "http://127.0.0.1:3000",
+             "http://localhost:3001",
+             "http://127.0.0.1:3001"
+         ])
 
-    # ------------------ DATABASE INITIALIZATION ------------------
+    db.init_app(app)
+    migrate = Migrate(app, db)
+
+    # Register blueprints
+    from controllers import register_blueprints
+    register_blueprints(app)
+
+    # ------------------ DATABASE INIT ------------------
     with app.app_context():
         try:
-            # We import specific models here so SQLAlchemy registers them before create_all()
-            from models.user import User
             db.create_all()
-            print("✅ Success: fresco.db tables verified/created.")
+            print("[SUCCESS] SQL Database ready")
         except Exception as e:
-            print(f"❌ Database error: {e}")
+            print(f"[ERROR] SQL init error: {e}")
 
-    # ------------------ REGISTER BLUEPRINTS ------------------
-    try:
-        from controllers.auth_controller import auth_bp
-        from controllers.user_controller import user_bp
-        from controllers.food_controller import food_bp
-        from controllers.ai_controller import ai_bp
-        from controllers.admin_controller import admin_bp
-        from controllers.ngo_controller import ngo_bp
-        from controllers.caterer_controller import caterer_bp
-        from controllers.booking import booking_bp
-        from controllers.notifications import notifications_bp
-        from controllers.dashboard_controller import dashboard_bp
-        from routes.authenticity import authenticity_bp
+    # ------------------ HELPERS ------------------
+    @app.before_request
+    def log_request_info():
+        if request.path.startswith('/api'):
+            print(f"{request.method} {request.path} from {request.origin}")
 
-        blueprints = [
-            (auth_bp, '/api/auth'),
-            (user_bp, '/api/user'),
-            (food_bp, '/api/food'),
-            (ai_bp, '/api/ai'),
-            (admin_bp, '/api/admin'),
-            (ngo_bp, '/api/ngo'),
-            (caterer_bp, '/api/caterer'),
-            (booking_bp, '/api/booking'),
-            (notifications_bp, '/api/notifications'),
-            (dashboard_bp, '/api/dashboard'),
-            (authenticity_bp, '/api/authenticity')
-        ]
+    def _build_cors_preflight_response():
+        response = make_response()
+        origin = request.headers.get('Origin')
+        response.headers.add("Access-Control-Allow-Origin", origin if origin else "*")
+        response.headers.add("Access-Control-Allow-Headers", "Content-Type,Authorization")
+        response.headers.add("Access-Control-Allow-Methods", "GET,PUT,POST,DELETE,OPTIONS")
+        response.headers.add("Access-Control-Allow-Credentials", "true")
+        return response
 
-        for bp, prefix in blueprints:
-            app.register_blueprint(bp, url_prefix=prefix)
-        
-        print(f"✅ Registered {len(blueprints)} Blueprints successfully.")
-        
-    except ImportError as e:
-        print(f"⚠️ Blueprint import error: {e}")
+    # ------------------ AUTH ROUTES (SQL) ------------------
 
-    # ------------------ GLOBAL ROUTES ------------------
+    # ------------------ AUTH ROUTES (MongoDB) ------------------
+
+    # ------------------ HOME ------------------
+
     @app.route('/')
-    def status():
+    def home():
         return jsonify({
-            "status": "Healthy", 
-            "message": "🚀 Fresco Backend is Live!",
-            "version": "1.0.0"
+            "status": "Healthy",
+            "message": "🚀 Fresco Backend Running (SQL + MongoDB)"
         }), 200
-
-    @app.errorhandler(404)
-    def resource_not_found(e):
-        # 'request' is now defined and will work here
-        return jsonify({
-            "error": "Resource Not Found", 
-            "path": request.path
-        }), 404
-
-    @app.errorhandler(500)
-    def internal_error(e):
-        return jsonify({"error": "Internal Server Error"}), 500
 
     return app
 
+
+# ------------------ RUN ------------------
 if __name__ == '__main__':
     app = create_app()
-    app.run(debug=True, host='0.0.0.0', port=5000)
+    app.run(debug=True, host='127.0.0.1', port=5000)

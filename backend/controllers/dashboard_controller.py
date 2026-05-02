@@ -6,7 +6,7 @@ from datetime import datetime
 # Absolute imports from the project root
 from models.user import User
 from models.analytics import AnalyticsData
-from models.location import Location
+from models.location import LiveLocation
 from models import db
 
 # In a production app, pull this from environment variables (os.getenv)
@@ -60,7 +60,7 @@ def get_dashboard_stats(current_user):
         # Aggregate data from multiple models
         total_users = User.query.count()
         recent_events = AnalyticsData.query.filter(AnalyticsData.event_type == 'login').count()
-        total_locations = Location.query.count()
+        total_locations = LiveLocation.query.count()
 
         return jsonify({
             "status": "success",

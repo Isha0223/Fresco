@@ -4,7 +4,7 @@ import sys
 # --- Configuration ---
 # Keeping the connection string centralized for easy updates later
 MONGO_URI = "mongodb://localhost:27017"
-DB_NAME = "ngo_app"
+DB_NAME = "fresco_db"
 
 try:
     # Initialize Client with a 5-second timeout to prevent the app from hanging
@@ -14,19 +14,24 @@ try:
     db = client[DB_NAME]
     
     # Access Collections
-    # These are exported and used in your blueprints like user_controller.py
     users_collection = db["users"]
     food_collection = db["food_list"]
     pickups_collection = db["ngo_pickups"]
+    ai_scans_collection = db["ai_scans"]
+    donations_collection = db["donations"]
 
     # Trigger a connection check to confirm the server is actually up
     client.server_info() 
-    print("✅ Connected to MongoDB successfully!")
+    print("Connected to MongoDB successfully!")
 
 except Exception as e:
-    print(f"❌ Error connecting to MongoDB: {e}")
-    # Exit if the database is down, as the Flask app won't function without it
-    sys.exit(1)
+    print(f"Error connecting to MongoDB: {e}")
+    # Continue without MongoDB - app will use SQLite instead
+    client = None
+    db = None
+    users_collection = None
+    food_collection = None
+    pickups_collection = None
 
 # --- Verification Logic (Runs only when executing this file directly) ---
 if __name__ == "__main__":

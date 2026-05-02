@@ -1,4 +1,4 @@
-from .user import db
+from . import db
 
 class LiveLocation(db.Model):
     id = db.Column(db.Integer, primary_key=True)

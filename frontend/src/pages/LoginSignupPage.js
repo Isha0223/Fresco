@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import Footer from '../components/Footer';
 import './LoginSignupPage.css';
@@ -76,15 +76,16 @@ const LoginSignupPage = () => {
   const handleLogin = async (e) => {
     e.preventDefault();
     if (!validateForm()) return;
-    const userData = {
-      email: formData.email,
-      role: formData.role, 
-      name: formData.email.split('@')[0],
-    };
     try {
-      await login(userData);
+      const userData = await login({
+        email: formData.email,
+        password: formData.password,
+        role: formData.role
+      });
+      // Always redirect based on what the server says your role is
       redirectUser(userData.role);
     } catch (err) {
+      alert(err.message || "Login failed. Please check your credentials.");
       console.error("Login failed", err);
     }
   };
@@ -92,16 +93,18 @@ const LoginSignupPage = () => {
   const handleSignup = async (e) => {
     e.preventDefault();
     if (!validateForm()) return;
-    const userData = {
-      name: formData.name,
-      email: formData.email,
-      phone: formData.phone,
-      role: formData.role,
-    };
     try {
-      await signup(userData);
+      const userData = await signup({
+        name: formData.name,
+        email: formData.email,
+        phone: formData.phone,
+        password: formData.password,
+        role: formData.role,
+      });
+      // Always redirect based on what the server says your role is
       redirectUser(userData.role);
     } catch (err) {
+      alert(err.message || "Signup failed. Please try again.");
       console.error("Signup failed", err);
     }
   };
@@ -225,13 +228,6 @@ const LoginSignupPage = () => {
               </select>
             </div>
 
-            {isSignup && (
-              <div className="terms-agreement">
-                <input type="checkbox" required />
-                <label>I agree to Terms & Conditions</label>
-              </div>
-            )}
-
             <button type="submit" className="button button-primary button-block">
               {isSignup ? 'Create Account' : 'Login'}
             </button>
@@ -241,7 +237,12 @@ const LoginSignupPage = () => {
             {isSignup ? (
               <p>Already have an account? <button type="button" className="switch-button" onClick={() => setIsSignup(false)}>Login</button></p>
             ) : (
-              <p>Don’t have an account? <button type="button" className="switch-button" onClick={() => setIsSignup(true)}>Sign Up</button></p>
+              <>
+                <p>Don't have an account? <button type="button" className="switch-button" onClick={() => setIsSignup(true)}>Sign Up</button></p>
+                <p className="forgot-password-link">
+                  <Link to="/forgot-password">Forgot Password?</Link>
+                </p>
+              </>
             )}
           </div>
         </div>

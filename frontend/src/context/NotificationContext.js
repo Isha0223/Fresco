@@ -6,10 +6,11 @@ export const NotificationProvider = ({ children }) => {
   const [notifications, setNotifications] = useState([]);
 
   // ➕ Add Notification
-  const addNotification = (message) => {
+  const addNotification = (message, type = 'info') => {
     const newNotification = {
       id: Date.now(),
       message,
+      type,
       time: new Date().toLocaleTimeString(),
       read: false,
     };

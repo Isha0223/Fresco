@@ -1,5 +1,5 @@
 from flask import Blueprint, jsonify, request
-from models.location import Location
+from models.location import LiveLocation
 from datetime import datetime
 
 public_bp = Blueprint('public', __name__)
@@ -20,14 +20,12 @@ def get_system_status():
 def get_featured_locations():
     """
     Returns a small subset of locations that are marked for public view.
-    Unlike the map_controller, this might be used for a landing page.
     """
-    # Just returning the first 3 locations as "featured"
-    featured = Location.query.limit(3).all()
+    featured = LiveLocation.query.limit(3).all()
     
     data = [{
-        "name": loc.name,
-        "category": loc.category
+        "name": loc.entity_name,
+        "is_active": loc.is_active
     } for loc in featured]
 
     return jsonify(data), 200

@@ -136,10 +136,16 @@ def get_donor_trust_score(donor_id):
 def claim_donation(donation_id):
     """
     NEW: Claim a verified donation for the NGO
-    Updates donation status to 'claimed'
+    Updates donation status to 'claimed' and records the NGO ID
     """
     
     try:
+        data = request.json
+        ngo_id = data.get('ngo_id')
+        
+        if not ngo_id:
+            return jsonify({"error": "NGO ID is required to claim a donation"}), 400
+
         donation = Donation.query.get_or_404(donation_id)
         
         # Only allow claiming verified donations or with admin approval
@@ -147,6 +153,7 @@ def claim_donation(donation_id):
             return jsonify({"error": "Cannot claim a fake donation"}), 403
         
         donation.status = 'claimed'
+        donation.ngo_id = ngo_id
         db.session.commit()
         
         return jsonify({
@@ -184,6 +191,77 @@ def report_donation(donation_id):
         }), 200
         
     except Exception as e:
+        return jsonify({"error": str(e)}), 500
+
+
+@ngo_bp.route('/stats', methods=['GET'])
+def get_ngo_stats():
+    """
+    Get statistics for all NGOs.
+    Used by the Admin Dashboard NGO Overview tab.
+    Fetches NGOs from MongoDB and joins with SQL donation data.
+    """
+    from models import User, Donation
+    from database import users_collection
+    try:
+        # Fetch NGOs from MongoDB
+        mongo_ngos = list(users_collection.find({"role": "NGO"}))
+        
+        # If no NGOs in Mongo, try SQL as fallback (for legacy data)
+        if not mongo_ngos:
+            sql_ngos = User.query.filter_by(role='NGO').all()
+            result = []
+            for ngo in sql_ngos:
+                claimed_donations = Donation.query.filter_by(ngo_id=ngo.id, status='claimed').all()
+                total_food_collected = sum(d.quantity for d in claimed_donations if d.quantity)
+                result.append({
+                    "id": ngo.id,
+                    "name": ngo.name,
+                    "email": ngo.email,
+                    "phone": getattr(ngo, 'phone', 'N/A'),
+                    "status": getattr(ngo, 'status', 'Active'),
+                    "verified": getattr(ngo, 'verified', False),
+                    "food_collected_count": len(claimed_donations),
+                    "total_food_collected": total_food_collected,
+                    "address": "123 NGO Street, City",
+                    "contact_person": ngo.name,
+                    "service_areas": "Regional",
+                    "people_served": 500,
+                    "trust_score": 95
+                })
+            return jsonify(result), 200
+
+        result = []
+        for ngo in mongo_ngos:
+            ngo_email = ngo.get('email')
+            # Find SQL user to get the ID used in Donation table
+            sql_user = User.query.filter_by(email=ngo_email).first()
+            
+            claimed_donations = []
+            if sql_user:
+                claimed_donations = Donation.query.filter_by(ngo_id=sql_user.id, status='claimed').all()
+            
+            total_food_collected = sum(d.quantity for d in claimed_donations if d.quantity)
+            
+            result.append({
+                "id": str(ngo.get('_id')),
+                "name": ngo.get('name'),
+                "email": ngo_email,
+                "phone": ngo.get('phone', 'N/A'),
+                "status": ngo.get('status', 'Active'),
+                "verified": ngo.get('verified', False),
+                "food_collected_count": len(claimed_donations),
+                "total_food_collected": total_food_collected,
+                "address": ngo.get('address', "123 NGO Street, City"),
+                "contact_person": ngo.get('name'),
+                "service_areas": ngo.get('service_areas', "Regional"),
+                "people_served": ngo.get('people_served', 500),
+                "trust_score": ngo.get('trust_score', 95)
+            })
+            
+        return jsonify(result), 200
+    except Exception as e:
+        print(f"[ERROR] NGO Stats failed: {e}")
         return jsonify({"error": str(e)}), 500
 
 

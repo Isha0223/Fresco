@@ -7,6 +7,7 @@ import { NotificationProvider } from './context/NotificationContext';
 
 import HomePage from './pages/HomePage';
 import LoginSignupPage from './pages/LoginSignupPage';
+import ForgotPasswordPage from './pages/ForgotPasswordPage';
 import AboutPage from './pages/AboutPage';
 import ContactPage from './pages/ContactPage';
 import UserDashboard from './pages/dashboards/UserDashboard';
@@ -14,6 +15,7 @@ import NGODashboard from './pages/dashboards/NGODashboard';
 import AdminDashboard from './pages/dashboards/AdminDashboard';
 import LiveMapPage from './pages/LiveMapPage';
 import AnalyticsPage from './pages/AnalyticsPage';
+import NotificationToast from './components/NotificationToast';
 
 // ---------------- PROTECTED ROUTE ----------------
 const ProtectedRoute = ({ children }) => {
@@ -36,6 +38,7 @@ function AppContent() {
     <Routes>
       <Route path="/" element={<HomePage />} />
       <Route path="/login" element={<LoginSignupPage />} />
+      <Route path="/forgot-password" element={<ForgotPasswordPage />} />
 
       {/* PROTECTED PAGES - Only for Authenticated Users */}
       <Route
@@ -112,6 +115,7 @@ function App() {
     <AuthProvider>
       <NotificationProvider> 
         <BookingProvider>
+          <NotificationToast />
           <AppContent />
         </BookingProvider>
       </NotificationProvider>
