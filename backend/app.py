@@ -1,4 +1,5 @@
 import os
+import logging
 from flask import Flask, jsonify, request, make_response
 from flask_cors import CORS
 from flask_migrate import Migrate
@@ -49,12 +50,6 @@ def create_app():
         except Exception as e:
             print(f"[ERROR] SQL init error: {e}")
 
-    # ------------------ HELPERS ------------------
-    @app.before_request
-    def log_request_info():
-        if request.path.startswith('/api'):
-            print(f"{request.method} {request.path} from {request.origin}")
-
     def _build_cors_preflight_response():
         response = make_response()
         origin = request.headers.get('Origin')
@@ -82,5 +77,7 @@ def create_app():
 
 # ------------------ RUN ------------------
 if __name__ == '__main__':
+    logging.getLogger('werkzeug').setLevel(logging.ERROR)
     app = create_app()
-    app.run(debug=True, host='127.0.0.1', port=5000)
+    print("[SERVER] Fresco backend running at http://127.0.0.1:5000")
+    app.run(debug=True, use_reloader=False, host='127.0.0.1', port=5000)

@@ -1,180 +1,143 @@
-import React, { useState, useRef } from "react";
+import React, { useRef } from "react";
 import { Link } from "react-router-dom";
-import { 
-  ArrowRight, Heart, Truck, ShieldCheck, 
-  Globe, CheckCircle, Leaf 
-} from "lucide-react";
+import { ArrowRight, Heart, Globe, CheckCircle, Leaf } from "lucide-react";
+
+// 1. IMPORT LOCAL ASSETS
+import homeImg1 from "../assets/images/homepage1.jpg";
+import homeImg2 from "../assets/images/homepage2.jpg";
+
+// Swiper imports
+import { Swiper, SwiperSlide } from 'swiper/react';
+// Navigation and Pagination included; Autoplay removed for manual control
+import { Navigation, EffectFade, Pagination } from 'swiper/modules';
+
+// Swiper CSS
+import 'swiper/css';
+import 'swiper/css/effect-fade';
+import 'swiper/css/pagination';
+import 'swiper/css/navigation'; 
+
+// Bootstrap & CSS
+import 'bootstrap/dist/css/bootstrap.min.css';
 import "./HomePage.css"; 
 
 const HomePage = () => {
-  const [isMenuOpen, setIsMenuOpen] = useState(false);
   const aboutRef = useRef(null);
 
   const scrollToAbout = (e) => {
     e.preventDefault();
-    setIsMenuOpen(false);
     if (aboutRef.current) {
       aboutRef.current.scrollIntoView({ behavior: "smooth" });
     }
   };
 
+  const fallbackImage = "https://placehold.co/1920x1080/28a745/ffffff?text=FrescoAI+Food+Redistribution";
+
+  // 2. UPDATED IMAGE ARRAY (First two local images only)
+  const carouselImages = [homeImg1, homeImg2];
+
   return (
-    <div className="homepage-container">
+    <div className="homepage-container container-fluid p-0">
       {/* --- NAVBAR --- */}
-      <nav className="navbar">
-        <div className="nav-container">
-          <div className="nav-logo">
-            <Link to="/" className="logo-link">
-              <Leaf className="logo-icon" size={28} />
-              <h1 className="logo-text">Fresco<span className="ai-tag">AI</span></h1>
-            </Link>
-          </div>
+      <nav className="navbar navbar-expand-lg navbar-light bg-white sticky-top shadow-sm px-4">
+        <div className="container">
+          <Link to="/" className="navbar-brand d-flex align-items-center">
+            <Leaf className="text-success me-2" size={28} />
+            <h1 className="m-0 h4 fw-bold text-dark">Fresco<span className="text-success">AI</span></h1>
+          </Link>
 
-          {/* Desktop Menu */}
-          <div className="nav-menu">
-            <Link to="/" className="nav-link">Home</Link>
-            <Link to="/donate" className="nav-link">Start</Link>
-            <Link to="/find" className="nav-link">Find Food</Link>
-            <a href="#about" onClick={scrollToAbout} className="nav-link">About</a> 
-            <Link to="/contact" className="nav-link">Contact</Link>
-          </div>
+          <button className="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarNav">
+            <span className="navbar-toggler-icon"></span>
+          </button>
 
-          {/* Auth Section */}
-          <div className="nav-auth">
-            <div className="auth-desktop">
-              <Link to="/login" className="login-link">Login</Link>
-              
-              {/* --- CRITICAL UPDATE: Pass state to target page --- */}
-              <Link 
-                to="/login" 
-                state={{ initialState: "signup" }} 
-                className="btn-signup"
-              >
-                Get Started
-              </Link>
-            </div>
-            
-            <button 
-              className="nav-toggle" 
-              onClick={() => setIsMenuOpen(!isMenuOpen)}
-              aria-label="Toggle navigation"
-            >
-              <div className={`hamburger ${isMenuOpen ? 'open' : ''}`}>
-                <span></span>
-                <span></span>
-                <span></span>
-              </div>
-            </button>
+          <div className="collapse navbar-collapse" id="navbarNav">
+            <ul className="navbar-nav ms-auto align-items-center">
+              <li className="nav-item"><Link to="/" className="nav-link px-3 text-dark">Home</Link></li>
+              <li className="nav-item"><Link to="/donate" className="nav-link px-3 text-dark">Start</Link></li>
+              <li className="nav-item"><Link to="/find" className="nav-link px-3 text-dark">Find Food</Link></li>
+              <li className="nav-item"><a href="#about" onClick={scrollToAbout} className="nav-link px-3 text-dark">About</a></li>
+              <li className="nav-item"><Link to="/contact" className="nav-link px-3 text-dark">Contact</Link></li>
+              <li className="nav-item ms-lg-3">
+                <Link to="/login" className="btn btn-outline-success rounded-pill px-4 me-2">Login</Link>
+              </li>
+              <li className="nav-item">
+                <Link to="/login" state={{ initialState: "signup" }} className="btn btn-success rounded-pill px-4">Get Started</Link>
+              </li>
+            </ul>
           </div>
         </div>
-
-        {/* Mobile Dropdown Menu */}
-        {isMenuOpen && (
-          <div className="mobile-menu">
-            <Link to="/" onClick={() => setIsMenuOpen(false)}>Home</Link>
-            <Link to="/donate" onClick={() => setIsMenuOpen(false)}>Start</Link>
-            <a href="#about" onClick={scrollToAbout}>About</a>
-            <button to="/login" onClick={() => setIsMenuOpen(false)}>Login</button>
-            
-            {/* --- CRITICAL UPDATE: Mobile Sign Up state --- */}
-            <Link 
-              to="/login" 
-              state={{ initialState: "signup" }} 
-              className="mobile-signup" 
-              onClick={() => setIsMenuOpen(false)}
-            >
-              Sign Up
-            </Link>
-          </div>
-        )}
       </nav>
 
-      {/* --- HERO SECTION --- */}
-      <section className="hero-section">
-        <div className="hero-container">
-          <div className="hero-content">
-            <div className="announcement-badge">
-              <span className="badge-new">New</span>
-              <span className="badge-msg">AI Real-time tracking now live</span>
-            </div>
-            <h1 className="hero-title">
-              Redefining <span className="highlight">Surplus</span> <br />
-              for a Greener Tomorrow
-            </h1>
-            <p className="hero-description">
-              FrescoAI bridges the gap between excess catering and food insecurity. Our intelligent logistics 
-              platform automates redistribution, ensuring safety and efficiency at every step.
-            </p>
-            
-            <div className="hero-btns">
-              {/* --- CRITICAL UPDATE: Hero Primary Button state --- */}
-              <Link 
-                to="/login" 
-                state={{ initialState: "signup" }} 
-                className="btn-primary"
-              >
-                Get Started <ArrowRight size={18} />
-              </Link>
-              <button onClick={scrollToAbout} className="btn-text-link">
-                Learn how it works
-              </button>
-            </div>
-
-            <div className="trust-badges">
-              <p>Trusted by leading organizations</p>
-              <div className="badge-icons">
-                <ShieldCheck size={20} /> Verified NGOs 
-                <span className="separator">|</span>
-                <CheckCircle size={20} /> Food Safety Certified
+      {/* --- HERO CAROUSEL --- */}
+      <section className="hero-carousel-wrapper position-relative" style={{ height: '85vh', overflow: 'hidden' }}>
+        <Swiper
+          modules={[Navigation, EffectFade, Pagination]}
+          effect={'fade'}
+          navigation={true} // Enabled arrows for manual swiping
+          pagination={{ clickable: true }}
+          loop={true}
+          className="hero-swiper h-100"
+          style={{
+            "--swiper-navigation-color": "#fff",
+            "--swiper-pagination-color": "#28a745",
+          }}
+        >
+          {carouselImages.map((img, index) => (
+            <SwiperSlide key={index} className="h-100">
+              <div className="position-relative h-100 w-100">
+                {/* Image with Blur Filter for Text Legibility */}
+                <img 
+                  src={img} 
+                  alt={`Slide ${index}`} 
+                  className="w-100 h-100" 
+                  style={{ 
+                    objectFit: 'cover', 
+                    display: 'block',
+                    filter: 'blur(3px) brightness(0.6)' 
+                  }} 
+                  onError={(e) => { 
+                    e.target.onerror = null; 
+                    e.target.src = fallbackImage; 
+                  }}
+                />
+                
+                {/* Overlay Text Content */}
+                <div className="position-absolute top-0 start-0 w-100 h-100 d-flex align-items-center" style={{ background: 'rgba(0,0,0,0.2)' }}>
+                  <div className="container text-white px-4" style={{ zIndex: 10 }}>
+                    <div className="badge bg-success mb-3 p-2 px-3 rounded-pill">New: AI Real-time tracking live</div>
+                    <h1 className="display-3 fw-bold mb-3" style={{ textShadow: '2px 2px 10px rgba(0,0,0,0.5)' }}>
+                      Redefining <span className="text-success">Surplus</span> <br /> for a Greener Tomorrow
+                    </h1>
+                    <p className="lead mb-4 col-lg-7 fw-normal">FrescoAI bridges the gap between excess catering and food insecurity. Our intelligent logistics platform automates redistribution, ensuring safety and efficiency.</p>
+                    <div className="d-flex gap-3">
+                      <Link to="/login" state={{ initialState: "signup" }} className="btn btn-success btn-lg px-5 rounded-pill">Get Started <ArrowRight className="ms-2" size={18} /></Link>
+                      <Link to="/login" className="btn btn-light btn-lg px-5 rounded-pill">Dashboard</Link>
+                    </div>
+                  </div>
+                </div>
               </div>
-            </div>
-          </div>
-
-          <div className="hero-visual">
-            <div className="visual-wrapper">
-              <img 
-                src="https://img.freepik.com/free-vector/logistics-innovative-technology-abstract-concept-vector-illustration-smart-logistics-delivery-optimization-autonomous-vehicle-supply-chain-iot-warehouse-management-abstract-metaphor_335657-2895.jpg" 
-                alt="Tech Logistics Illustration" 
-                className="main-hero-img"
-              />
-              <div className="floating-stats-overlay">
-                <Truck size={20} className="pulse-icon" />
-                <span>3.2 Tons redistributed today</span>
-              </div>
-            </div>
-          </div>
-        </div>
+            </SwiperSlide>
+          ))}
+        </Swiper>
       </section>
 
       {/* --- ABOUT SECTION --- */}
-      <section className="about-section" id="about" ref={aboutRef}>
-        <div className="section-container">
-          <div className="about-layout">
-            <div className="about-text-content">
-              <span className="section-subtitle">About FrescoAI</span>
-              <h2 className="section-heading">Intelligence Meets Compassion</h2>
-              <p className="about-paragraph">
-                Born from a vision to eliminate preventable waste, FrescoAI is a full-stack 
-                ecosystem designed for <strong>hotels, event managers, and corporate cafeterias</strong>. 
-                When events end, our AI instantly calculates surplus volume and matches it with 
-                local NGOs based on capacity and dietary requirements.
-              </p>
-              <ul className="feature-list">
-                <li><CheckCircle size={18} className="text-accent" /> <strong>AI Dispatch:</strong> Optimal route mapping for perishable items.</li>
-                <li><CheckCircle size={18} className="text-accent" /> <strong>Safety First:</strong> Temperature and handling logs for every donation.</li>
-                <li><CheckCircle size={18} className="text-accent" /> <strong>Impact Tracking:</strong> Real-time CO2 and meal-count dashboards.</li>
+      <section className="about-section py-5 bg-light" id="about" ref={aboutRef}>
+        <div className="container py-5">
+          <div className="row align-items-center">
+            <div className="col-lg-6 mb-4 mb-lg-0">
+              <span className="text-success fw-bold text-uppercase small">About FrescoAI</span>
+              <h2 className="display-5 fw-bold my-3">Intelligence Meets Compassion</h2>
+              <p className="text-muted fs-5">Born from a vision to eliminate waste, FrescoAI is a full-stack ecosystem designed for <strong>hotels and corporate cafeterias</strong>.</p>
+              <ul className="list-unstyled mt-4">
+                <li className="mb-3 d-flex align-items-center"><CheckCircle className="text-success me-3" size={24} /> <span><strong>AI Dispatch:</strong> Optimal route mapping.</span></li>
+                <li className="mb-3 d-flex align-items-center"><CheckCircle className="text-success me-3" size={24} /> <span><strong>Safety First:</strong> Temperature logs for every donation.</span></li>
               </ul>
             </div>
-            <div className="about-stats-grid">
-              <div className="about-card blue">
-                <Globe size={32} />
-                <h3>Global Vision</h3>
-                <p>Scaling solutions for a circular food economy and zero-waste cities.</p>
-              </div>
-              <div className="about-card green">
-                <Heart size={32} />
-                <h3>Community</h3>
-                <p>Connecting 2,000+ local kitchens to neighbors in need every day.</p>
+            <div className="col-lg-6">
+              <div className="row g-4">
+                <div className="col-md-6"><div className="card border-0 shadow-sm p-4 h-100 bg-white"><Globe className="text-primary mb-3" size={40} /><h4 className="fw-bold">Global</h4><p className="text-muted small">Scaling solutions for zero-waste cities.</p></div></div>
+                <div className="col-md-6"><div className="card border-0 shadow-sm p-4 h-100 bg-white"><Heart className="text-danger mb-3" size={40} /><h4 className="fw-bold">Impact</h4><p className="text-muted small">Connecting local kitchens to neighbors in need.</p></div></div>
               </div>
             </div>
           </div>
@@ -182,35 +145,32 @@ const HomePage = () => {
       </section>
 
       {/* --- FOOTER --- */}
-      <footer className="footer">
-        <div className="footer-container">
-          <div className="footer-top">
-            <div className="footer-brand">
-              <div className="nav-logo">
-                <Leaf className="logo-icon" size={24} />
-                <h1 className="logo-text">Fresco<span className="ai-tag">AI</span></h1>
+      <footer className="footer bg-dark text-white py-5">
+        <div className="container">
+          <div className="row gy-4">
+            <div className="col-lg-5">
+              <div className="d-flex align-items-center mb-3">
+                <Leaf className="text-success me-2" size={24} />
+                <h3 className="m-0 h4 fw-bold">Fresco<span className="text-success">AI</span></h3>
               </div>
-              <p>Scaling social impact through technology and automated logistics.</p>
+              <p className="text-secondary small">Automating logistics to ensure no meal goes to waste.</p>
             </div>
-            <div className="footer-links">
-              <div className="footer-col">
-                <h4>Platform</h4>
-                <Link to="/donate">Donate</Link>
-                <Link to="/find">Find Food</Link>
-                <Link to="/impact">Impact</Link>
-              </div>
-              <div className="footer-col">
-                <h4>Support</h4>
-                <a href="#about" onClick={scrollToAbout}>About Us</a>
-                <Link to="/contact">Contact</Link>
-                <Link to="/privacy">Privacy</Link>
-              </div>
+            <div className="col-6 col-lg-3">
+              <h5 className="fw-bold mb-3 small">Platform</h5>
+              <ul className="list-unstyled">
+                <li><Link to="/donate" className="text-secondary text-decoration-none small py-1 d-block">Donate</Link></li>
+                <li><Link to="/find" className="text-secondary text-decoration-none small py-1 d-block">Find Food</Link></li>
+              </ul>
+            </div>
+            <div className="col-6 col-lg-3">
+              <h5 className="fw-bold mb-3 small">Legal</h5>
+              <ul className="list-unstyled">
+                <li><Link to="/privacy" className="text-secondary text-decoration-none small py-1 d-block">Privacy Policy</Link></li>
+              </ul>
             </div>
           </div>
-          <div className="footer-bottom">
-            <div className="footer-divider"></div>
-            <p>© 2026 Fresco AI Project. All rights reserved.</p>
-          </div>
+          <hr className="my-4 border-secondary" />
+          <div className="text-center text-secondary small">© 2026 Fresco AI Project.</div>
         </div>
       </footer>
     </div>

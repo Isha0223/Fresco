@@ -4,6 +4,7 @@ import { MapContainer, TileLayer, Marker, Popup, Polyline } from "react-leaflet"
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import Footer from "../../components/Footer";
+import NgoBgImg from "../../assets/images/ngo.jpg";
 
 // Fix for default marker icons in Leaflet + React
 delete L.Icon.Default.prototype._getIconUrl;
@@ -365,8 +366,31 @@ const NgoDashboard = () => {
   };
 
   return (
-    <div style={{ background: "#f4f7f6", minHeight: "100vh", fontFamily: "sans-serif" }}>
-      <div style={{ padding: "40px", maxWidth: "1200px", margin: "0 auto" }}>
+    <div style={{ minHeight: "100vh", fontFamily: "sans-serif", position: "relative", overflow: "hidden" }}>
+      <div
+        aria-hidden="true"
+        style={{
+          position: "fixed",
+          inset: 0,
+          backgroundImage: `url(${NgoBgImg})`,
+          backgroundSize: "cover",
+          backgroundPosition: "center",
+          backgroundRepeat: "no-repeat",
+          filter: "blur(10px)",
+          transform: "scale(1.08)",
+          zIndex: 0
+        }}
+      />
+      <div
+        aria-hidden="true"
+        style={{
+          position: "fixed",
+          inset: 0,
+          background: "rgba(255, 255, 255, 0.72)",
+          zIndex: 1
+        }}
+      />
+      <div style={{ padding: "40px", maxWidth: "1200px", margin: "0 auto", position: "relative", zIndex: 2 }}>
 
         {/* Header */}
         <div style={{ display: "flex", justifyContent: "space-between", background: "#fff", padding: "20px", borderRadius: "12px", boxShadow: "0 2px 10px rgba(0,0,0,0.05)" }}>
