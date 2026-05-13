@@ -23,7 +23,7 @@ def create_app():
         'sqlite:///' + os.path.join(basedir, 'fresco.db')
     app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
     app.config['JSON_SORT_KEYS'] = False
-    app.config['SECRET_KEY'] = os.environ.get('SECRET_KEY') or 'your_super_secret_key_here'
+    app.config['SECRET_KEY'] = os.environ.get('SECRET_KEY') or 'your_super_secret_key_32_bytes_min_required_sha256'
 
     # ------------------ EXTENSIONS ------------------
     CORS(app,

@@ -4,7 +4,7 @@ from datetime import datetime
 
 public_bp = Blueprint('public', __name__)
 
-@public_bp.route('/api/public/status', methods=['GET'])
+@public_bp.route('/status', methods=['GET'])
 def get_system_status():
     """
     A simple health check endpoint to verify the API is running.
@@ -16,7 +16,7 @@ def get_system_status():
         "environment": "production"
     }), 200
 
-@public_bp.route('/api/public/featured-locations', methods=['GET'])
+@public_bp.route('/featured-locations', methods=['GET'])
 def get_featured_locations():
     """
     Returns a small subset of locations that are marked for public view.
@@ -30,7 +30,7 @@ def get_featured_locations():
 
     return jsonify(data), 200
 
-@public_bp.route('/api/public/contact', methods=['POST'])
+@public_bp.route('/contact', methods=['POST'])
 def handle_contact_form():
     """
     Handles submissions from a 'Contact Us' footer or page.
@@ -49,7 +49,7 @@ def handle_contact_form():
         "message": "Thank you for your message. We will get back to you shortly."
     }), 200
 
-@public_bp.route('/api/public/config', methods=['GET'])
+@public_bp.route('/config', methods=['GET'])
 def get_site_config():
     """
     Returns public configuration like site name, social links, etc.

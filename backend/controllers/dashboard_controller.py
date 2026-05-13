@@ -50,7 +50,7 @@ def token_required(f):
 
     return decorated
 
-@dashboard_bp.route('/api/dashboard/stats', methods=['GET'])
+@dashboard_bp.route('/stats', methods=['GET'])
 @token_required
 def get_dashboard_stats(current_user):
     """
@@ -76,7 +76,7 @@ def get_dashboard_stats(current_user):
     except Exception as e:
         return jsonify({"status": "error", "message": str(e)}), 500
 
-@dashboard_bp.route('/api/dashboard/recent-activity', methods=['GET'])
+@dashboard_bp.route('/recent-activity', methods=['GET'])
 @token_required
 def get_recent_activity(current_user):
     """

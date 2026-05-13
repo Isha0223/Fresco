@@ -7,7 +7,7 @@ from models import db
 from database import users_collection # ✅ Sync with MongoDB for AI features
 
 auth_bp = Blueprint('auth', __name__)
-SECRET_KEY = "your_super_secret_key" 
+SECRET_KEY = "your_super_secret_key_32_bytes_min_required_sha256" 
 
 @auth_bp.route('/register', methods=['POST'])
 def register():

@@ -20,7 +20,25 @@ const CITY_COORDS = {
   "Bangalore": { lat: 12.9716, lng: 77.5946 },
   "Chennai": { lat: 13.0827, lng: 80.2707 },
   "Mumbai": { lat: 19.0760, lng: 72.8777 },
-  "Delhi": { lat: 28.6139, lng: 77.2090 }
+  "Delhi": { lat: 28.6139, lng: 77.2090 },
+  "Ballari": { lat: 15.1394, lng: 76.9214 },
+  "Bellary": { lat: 15.1394, lng: 76.9214 },
+  "Dharwad": { lat: 15.4589, lng: 75.0078 },
+  "Belgaum": { lat: 15.8497, lng: 74.4977 },
+  "Belagavi": { lat: 15.8497, lng: 74.4977 }
+};
+
+const DEFAULT_FOOD_PLACEHOLDER = "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='300' height='200'><rect width='300' height='200' fill='%23f3f4f6'/><text x='150' y='100' dominant-baseline='middle' text-anchor='middle' font-family='Arial' font-size='18' fill='%23626a75'>No%20Image%20Provided</text></svg>";
+
+const getCoordsForLocation = (locationText, fallback = CITY_COORDS["Hubballi"]) => {
+  const normalizedLocation = (locationText || '').toLowerCase();
+  const matchedCity = Object.keys(CITY_COORDS).find((city) => normalizedLocation.includes(city.toLowerCase()));
+  return matchedCity ? CITY_COORDS[matchedCity] : fallback;
+};
+
+const getFoodImage = (item) => {
+  const image = item.foodImage || item.image || item.photo || item.imageBase64 || item.uploadedImage;
+  return typeof image === "string" && image.trim() ? image : DEFAULT_FOOD_PLACEHOLDER;
 };
 
 // --- FoodCard component for per-card AI scan ---
@@ -32,19 +50,21 @@ function FoodCard({ item, setMapLocation, setInspectingItem }) {
     setScanning(true);
     setScanResult(null);
     setTimeout(() => {
-      let status = item.aiStatus || "Fresh";
-      let confidence = item.freshness || "90%";
-      let confNum = parseInt(confidence);
-      if (isNaN(confNum)) confNum = 90;
-      let hours = item.freshnessHours || "4";
-      setScanResult({ status, confidence: confNum, freshnessHours: hours });
+      const status = item.aiStatus || "Fresh";
+      const confidence = item.freshness != null ? `${item.freshness}` : "90";
+      const confNum = parseInt(confidence, 10) || 90;
+      const hours = item.freshnessHours || "4";
+      const normalizedStatus = (status || '').trim().toLowerCase();
+      const isGood = /^(good|fresh)$/i.test(status);
+      const displayStatus = /^(bad|spoiled|damaged|rotten|moldy|decayed)$/i.test(normalizedStatus) ? 'Bad' : status;
+      setScanResult({ status: displayStatus, confidence: confNum, freshnessHours: hours, isGood });
       setScanning(false);
     }, 900);
   };
 
   return (
     <div style={{ background: "#fff", borderRadius: "12px", padding: "15px", boxShadow: "0 4px 6px rgba(0,0,0,0.05)" }}>
-      <img src={item.foodImage} alt={item.name} style={{ width: "100%", height: "180px", objectFit: "cover", borderRadius: "8px", background: "#eee" }} />
+      <img src={item.foodImage} alt={item.name} onError={(e) => { e.currentTarget.src = DEFAULT_FOOD_PLACEHOLDER; }} style={{ width: "100%", height: "180px", objectFit: "cover", borderRadius: "8px", background: "#eee" }} />
       <h3 style={{ margin: "10px 0" }}>{item.name}</h3>
       <p style={{ margin: "5px 0" }}>📦 Qty: <strong>{item.qty}</strong></p>
       <p style={{ margin: "5px 0", fontSize: "13px", color: "#666" }}>👨‍🍳 From: <strong>{item.donorName}</strong></p>
@@ -62,8 +82,8 @@ function FoodCard({ item, setMapLocation, setInspectingItem }) {
           {scanning ? "Scanning..." : "AI Scan"}
         </button>
         {scanResult && (
-          <div style={{ marginTop: 8, background: scanResult.status === "Fresh" ? "#e8f5e9" : "#ffebee", color: scanResult.status === "Fresh" ? "#166534" : "#dc2626", borderRadius: 6, padding: 8, fontWeight: 600 }}>
-            <div>AI Result: {scanResult.status} ({scanResult.confidence}%)</div>
+          <div style={{ marginTop: 8, background: scanResult.isGood ? "#ecfdf5" : "#fef2f2", color: scanResult.isGood ? "#166534" : "#b91c1c", borderRadius: 6, padding: 8, fontWeight: 600 }}>
+            <div>{scanResult.isGood ? "✅ Good Food" : "⚠️ Bad Food"} — {scanResult.status} ({scanResult.confidence}%)</div>
             <div style={{ fontSize: "12px", marginTop: "4px" }}>Freshness Window: {scanResult.freshnessHours} hours</div>
           </div>
         )}
@@ -73,7 +93,7 @@ function FoodCard({ item, setMapLocation, setInspectingItem }) {
 }
 
 const NgoDashboard = () => {
-  const { logout } = useAuth();
+  const { user, logout } = useAuth();
   const [activeTab, setActiveTab] = useState("dashboard");
   const [pickups, setPickups] = useState([]);
   const [history, setHistory] = useState([]);
@@ -81,8 +101,10 @@ const NgoDashboard = () => {
   const [foodListings, setFoodListings] = useState([]);
   const [inspectingItem, setInspectingItem] = useState(null);
   const [mapLocation, setMapLocation] = useState(null);
+  const [routeProgress, setRouteProgress] = useState(0);
+  const [trackingPosition, setTrackingPosition] = useState(null);
   const [locationFilter, setLocationFilter] = useState('');
-  const [radiusFilter, setRadiusFilter] = useState(20); // Default 20km
+  const [radiusFilter, setRadiusFilter] = useState(5000); // Show every admin upload by default
   const [capacityFilter, setCapacityFilter] = useState(0);
 
   const [verificationInputs, setVerificationInputs] = useState({});
@@ -90,6 +112,12 @@ const NgoDashboard = () => {
   // --- Feedback State ---
   const [complaint, setComplaint] = useState("");
   const [feedbackType, setFeedbackType] = useState("Feedback");
+
+  // --- Scan Food State ---
+  const [scanImage, setScanImage] = useState(null);
+  const [scanImageName, setScanImageName] = useState('');
+  const [scanResult, setScanResult] = useState(null);
+  const [isScanning, setIsScanning] = useState(false);
 
   // --- NGO Profile State ---
   const [ngoProfile, setNgoProfile] = useState(() => {
@@ -117,7 +145,7 @@ const NgoDashboard = () => {
     city: ngoProfile.city || "Hubballi"
   });
 
-  const [ngoCoords, setNgoCoords] = useState(CITY_COORDS[ngoProfile.city || "Hubballi"] || CITY_COORDS["Hubballi"]);
+  const [ngoCoords, setNgoCoords] = useState(getCoordsForLocation(ngoProfile.city || ngoProfile.address || "Hubballi"));
 
   // Save NGO profile to localStorage whenever it changes
   useEffect(() => {
@@ -135,7 +163,7 @@ const NgoDashboard = () => {
       peopleCount: parseInt(editForm.peopleCount) || 0,
       city: editForm.city
     });
-    setNgoCoords(CITY_COORDS[editForm.city] || ngoCoords);
+    setNgoCoords(getCoordsForLocation(`${editForm.city} ${editForm.address}`, ngoCoords));
     setIsEditingProfile(false);
   };
 
@@ -181,37 +209,40 @@ const NgoDashboard = () => {
 
       const normalizedAndFiltered = storedFood
         .map((item) => {
+          const pickupCoords = getCoordsForLocation(`${item.location || ''} ${item.locationName || ''} ${item.donorName || ''}`);
           // Ensure image data is preserved
           const preservedItem = {
             ...item,
             id: item.id || Math.random(),
             name: item.name || item.food || "Unknown Meal",
             qty: item.qty || item.quantity || "N/A",
-            expiryTime: item.expiryTime || new Date(Date.now() + 3600000).toISOString(),
-            lat: item.lat || 15.37,
-            lng: item.lng || 75.13,
+            expiryTime: item.expiryTime || null,
+            lat: Number.isFinite(Number(item.lat)) ? Number(item.lat) : pickupCoords.lat,
+            lng: Number.isFinite(Number(item.lng)) ? Number(item.lng) : pickupCoords.lng,
             locationName: item.location || item.locationName || "Hubballi Area",
             preparedDate: item.preparedDate || "N/A",
             prepTime: item.prepTime || "N/A",
             freshnessHours: item.freshnessHours || "4",
             donorName: item.donorName || "Unknown",
-            foodImage: item.image || item.foodImage || "https://via.placeholder.com/300x200?text=No+Image+Provided"
+            foodImage: getFoodImage(item)
           };
           
           // Validate that image data exists and is not corrupted
-          if (preservedItem.foodImage && preservedItem.foodImage.startsWith('data:image') && preservedItem.foodImage.length > 100) {
+          if (preservedItem.foodImage && (
+            preservedItem.foodImage.startsWith('data:image') ||
+            preservedItem.foodImage.startsWith('http') ||
+            preservedItem.foodImage === DEFAULT_FOOD_PLACEHOLDER
+          )) {
             // Image data looks valid
-          } else if (preservedItem.foodImage === "https://via.placeholder.com/300x200?text=No+Image+Provided") {
-            // Placeholder is fine
           } else {
             // Image data might be corrupted, reset to placeholder
-            preservedItem.foodImage = "https://via.placeholder.com/300x200?text=No+Image+Provided";
+            preservedItem.foodImage = DEFAULT_FOOD_PLACEHOLDER;
           }
           
           return preservedItem;
         })
         .filter(item => {
-          const isNotExpired = new Date(item.expiryTime) > now;
+          const isNotExpired = !item.expiryTime || new Date(item.expiryTime) > now;
           return isNotExpired && item.status !== "Claimed" && item.status !== "Accepted";
         });
 
@@ -237,7 +268,11 @@ const NgoDashboard = () => {
 
     syncAndFilterData();
     window.addEventListener("storage", syncAndFilterData);
-    return () => window.removeEventListener("storage", syncAndFilterData);
+    window.addEventListener("fresco-food-list-updated", syncAndFilterData);
+    return () => {
+      window.removeEventListener("storage", syncAndFilterData);
+      window.removeEventListener("fresco-food-list-updated", syncAndFilterData);
+    };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ngoCoords.lat, ngoCoords.lng]);
 
@@ -268,11 +303,10 @@ const NgoDashboard = () => {
 
     const globalFood = JSON.parse(localStorage.getItem("food_list")) || [];
     localStorage.setItem("food_list", JSON.stringify(
-      globalFood.map(f => f.id === inspectingItem.id ? { 
-        ...f, 
+      globalFood.map(f => f.id === inspectingItem.id ? {
+        ...f,
         status: "Claimed",
-        // Explicitly preserve image data
-        image: f.image || inspectingItem.foodImage
+        image: undefined
       } : f)
     ));
 
@@ -334,10 +368,14 @@ const NgoDashboard = () => {
   // --- FIXED FEEDBACK LOGIC ---
   const submitFeedback = () => {
     if (!complaint.trim()) return alert(`Please enter your ${feedbackType.toLowerCase()}`);
+    const submittedBy = user?.name || ngoProfile.name || "Anonymous NGO";
 
     const newComplaint = {
       id: Date.now(),
-      from: ngoProfile.name,
+      user: submittedBy,
+      from: submittedBy,
+      name: submittedBy,
+      email: user?.email || "",
       issue: complaint,
       type: feedbackType, // Using dynamic type
       role: "NGO",        // Added role
@@ -363,6 +401,135 @@ const NgoDashboard = () => {
   const handleLogout = () => {
     logout();
     window.location.href = '/login';
+  };
+
+  const getMapRouteDistance = () => (
+    mapLocation ? getDistance(mapLocation.lat, mapLocation.lng, ngoCoords.lat, ngoCoords.lng) : 0
+  );
+
+  const getMapRouteCenter = () => (
+    mapLocation
+      ? [(mapLocation.lat + ngoCoords.lat) / 2, (mapLocation.lng + ngoCoords.lng) / 2]
+      : [ngoCoords.lat, ngoCoords.lng]
+  );
+
+  const getMapRouteZoom = () => {
+    const routeDistance = getMapRouteDistance();
+    if (routeDistance > 120) return 8;
+    if (routeDistance > 40) return 9;
+    if (routeDistance > 12) return 11;
+    return 13;
+  };
+
+  const routePoints = React.useMemo(() => {
+    if (!mapLocation) return [];
+
+    const getRoutePoints = (startLat, startLng, endLat, endLng, steps = 30) => {
+      const points = [];
+      const totalDistance = getDistance(startLat, startLng, endLat, endLng);
+      const arcMagnitude = Math.max(0.001, totalDistance / 150);
+      for (let i = 0; i < steps; i += 1) {
+        const ratio = i / (steps - 1);
+        const lat = startLat + (endLat - startLat) * ratio;
+        const lng = startLng + (endLng - startLng) * ratio;
+        const arc = Math.sin(ratio * Math.PI) * arcMagnitude;
+        const offsetLat = lat + arc * (endLng > startLng ? 1 : -1) * 0.35;
+        points.push([offsetLat, lng]);
+      }
+      return points;
+    };
+
+    return getRoutePoints(mapLocation.lat, mapLocation.lng, ngoCoords.lat, ngoCoords.lng, 28);
+  }, [mapLocation, ngoCoords.lat, ngoCoords.lng]);
+
+  useEffect(() => {
+    if (!mapLocation || routePoints.length === 0) {
+      setRouteProgress(0);
+      setTrackingPosition(null);
+      return;
+    }
+
+    setRouteProgress(0);
+    setTrackingPosition(routePoints[0]);
+    const interval = setInterval(() => {
+      setRouteProgress((prev) => {
+        const next = Math.min(100, prev + 3);
+        return next;
+      });
+    }, 800);
+
+    return () => clearInterval(interval);
+  }, [mapLocation, routePoints]);
+
+  useEffect(() => {
+    if (routePoints.length === 0) {
+      setTrackingPosition(null);
+      return;
+    }
+    const index = Math.min(routePoints.length - 1, Math.round((routePoints.length - 1) * (routeProgress / 100)));
+    setTrackingPosition(routePoints[index]);
+  }, [routeProgress, routePoints]);
+
+  const getLiveRouteStatus = () => {
+    if (!mapLocation) return "No route selected yet.";
+    if (routeProgress < 20) return "🟣 Pickup assigned to transporter";
+    if (routeProgress < 45) return "🔵 Food has been picked up";
+    if (routeProgress < 75) return "🟠 On the way to NGO";
+    if (routeProgress < 100) return "🟢 Approaching destination";
+    return "✅ Delivered to NGO";
+  };
+
+  // --- Scan Food Functions ---
+  const handleScanImageChange = (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+
+    const supportedFormats = ['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'tiff', 'avif', 'ico', 'heic', 'heif'];
+    const fileExtension = file.name.split('.').pop()?.toLowerCase();
+    if (!supportedFormats.includes(fileExtension)) {
+      alert("Please select a valid image file (jpg, jpeg, png, gif, webp, bmp, tiff, avif, ico, heic, heif)");
+      return;
+    }
+
+    if (file.size > 10 * 1024 * 1024) {
+      alert("Image file is too large! Please select an image smaller than 10MB.");
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      setScanImage(reader.result);
+      setScanImageName(file.name);
+      setScanResult(null);
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const performScan = () => {
+    if (!scanImage) {
+      alert("Please upload an image first!");
+      return;
+    }
+
+    setIsScanning(true);
+    setScanResult(null);
+
+    setTimeout(() => {
+      const badPattern = /(bad|spoiled|rotten|damaged|moldy|decayed)/i;
+      const forcedBad = badPattern.test(scanImageName || '');
+      const isGood = forcedBad ? false : Math.random() > 0.3; // 70% chance of good unless filename suggests bad food
+      const confidence = Math.floor(Math.random() * 20) + 80; // 80-99%
+      const status = isGood ? "Good" : "Bad";
+      const freshnessHours = Math.floor(Math.random() * 8) + 2; // 2-9 hours
+
+      setScanResult({
+        status,
+        confidence,
+        freshnessHours,
+        isGood
+      });
+      setIsScanning(false);
+    }, 2000); // 2 second delay to simulate processing
   };
 
   return (
@@ -421,7 +588,7 @@ const NgoDashboard = () => {
 
         {/* Tabs */}
         <div style={{ display: "flex", gap: "10px", margin: "25px 0", flexWrap: "wrap" }}>
-          {["dashboard", "volunteer", "food", "pickup", "history", "feedback"].map(tab => (
+          {["dashboard", "volunteer", "food", "scan", "pickup", "history", "feedback"].map(tab => (
             <button key={tab} onClick={() => setActiveTab(tab)} style={{
               padding: "12px 24px", borderRadius: "20px", border: "none", cursor: "pointer",
               background: activeTab === tab ? "#2a9d8f" : "#fff",
@@ -751,9 +918,9 @@ const NgoDashboard = () => {
                 </div>
 
                 <div style={{ display: "flex", gap: "10px", alignSelf: "flex-end" }}>
-                  { (locationFilter || radiusFilter !== 20 || capacityFilter !== 0) && (
+                  { (locationFilter || radiusFilter !== 5000 || capacityFilter !== 0) && (
                     <button 
-                      onClick={() => { setLocationFilter(''); setRadiusFilter(20); setCapacityFilter(0); }} 
+                      onClick={() => { setLocationFilter(''); setRadiusFilter(5000); setCapacityFilter(0); }} 
                       style={{ background: '#f1f5f9', color: '#475569', border: '1px solid #e2e8f0', padding: '12px 20px', borderRadius: '8px', cursor: 'pointer', fontWeight: 'bold' }}
                     >
                       Reset Filters
@@ -776,6 +943,75 @@ const NgoDashboard = () => {
             </div>
           );
         })()}
+
+        {/* Scan Food */}
+        {activeTab === "scan" && (
+          <div style={{ background: '#fff', padding: '40px', borderRadius: '15px', boxShadow: '0 4px 6px rgba(0,0,0,0.05)', maxWidth: '600px', margin: '0 auto' }}>
+            <h3 style={{ marginTop: 0, color: '#1e293b', textAlign: 'center' }}>📸 AI Food Quality Scanner</h3>
+            <p style={{ color: '#64748b', textAlign: 'center', marginBottom: '30px' }}>Upload a photo of food to check its quality and freshness</p>
+
+            <div style={{ border: '2px dashed #cbd5e1', padding: '30px', textAlign: 'center', borderRadius: '15px', background: '#f8fafc', marginBottom: '20px' }}>
+              <input
+                type="file"
+                accept="image/*,.jpg,.jpeg,.png,.gif,.webp,.bmp,.tiff,.avif,.ico,.heic,.heif"
+                onChange={handleScanImageChange}
+                style={{ marginBottom: '15px' }}
+              />
+              {scanImage && (
+                <div>
+                  <img src={scanImage} alt="Food to scan" style={{ width: '200px', borderRadius: '10px', boxShadow: '0 4px 10px rgba(0,0,0,0.1)', marginBottom: '15px' }} />
+                </div>
+              )}
+              {!scanImage && <p style={{ color: '#94a3b8' }}>Supported formats: JPG, PNG, GIF, WebP, BMP, TIFF, AVIF, ICO, HEIC, HEIF</p>}
+            </div>
+
+            <button
+              onClick={performScan}
+              disabled={isScanning || !scanImage}
+              style={{
+                width: '100%',
+                padding: '15px',
+                background: isScanning ? '#ccc' : '#0f172a',
+                color: '#fff',
+                border: 'none',
+                borderRadius: '10px',
+                cursor: isScanning || !scanImage ? 'not-allowed' : 'pointer',
+                fontWeight: 'bold',
+                fontSize: '16px',
+                marginBottom: '20px'
+              }}
+            >
+              {isScanning ? "🔄 Scanning..." : "🔍 Scan Food Quality"}
+            </button>
+
+            {scanResult && (
+              <div style={{
+                background: scanResult.isGood ? '#ecfdf5' : '#fef2f2',
+                color: scanResult.isGood ? '#166534' : '#b91c1c',
+                borderRadius: '10px',
+                padding: '20px',
+                textAlign: 'center',
+                border: `2px solid ${scanResult.isGood ? '#22c55e' : '#ef4444'}`,
+                boxShadow: '0 4px 6px rgba(0,0,0,0.1)'
+              }}>
+                <h4 style={{ margin: '0 0 10px 0', fontSize: '24px' }}>
+                  {scanResult.isGood ? "good" : "bad"}
+                </h4>
+                <p style={{ margin: '5px 0', fontSize: '18px', fontWeight: 'bold' }}>
+                  Quality: {scanResult.status} ({scanResult.confidence}%)
+                </p>
+                <p style={{ margin: '5px 0', fontSize: '16px' }}>
+                  Freshness Window: {scanResult.freshnessHours} hours
+                </p>
+                {!scanResult.isGood && (
+                  <p style={{ margin: '10px 0 0 0', fontStyle: 'italic' }}>
+                    🚨 This food is bad or spoiled. Please discard it.
+                  </p>
+                )}
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Volunteers */}
         {activeTab === "volunteer" && (
@@ -985,10 +1221,30 @@ const NgoDashboard = () => {
                 <button onClick={() => setMapLocation(null)} style={{ background: "red", color: "#fff", border: "none", borderRadius: "5px", padding: "8px 15px", cursor: "pointer", fontWeight: "bold" }}>Close Map</button>
               </div>
 
+              <div style={{ display: "grid", gap: "12px", marginBottom: "18px" }}>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: "12px" }}>
+                  <div style={{ padding: "10px 12px", borderRadius: "10px", background: "#eef2ff", color: "#1e40af", fontWeight: 600 }}>
+                    Distance: {getMapRouteDistance().toFixed(1)} km
+                  </div>
+                  <div style={{ padding: "10px 12px", borderRadius: "10px", background: "#ecfdf5", color: "#166534", fontWeight: 600 }}>
+                    ETA: {Math.max(10, Math.round(getMapRouteDistance() / 40 * 60))} min
+                  </div>
+                  <div style={{ padding: "10px 12px", borderRadius: "10px", background: "#fef3c7", color: "#92400e", fontWeight: 600 }}>
+                    Progress: {routeProgress}%
+                  </div>
+                </div>
+                <div style={{ padding: "12px 14px", borderRadius: "12px", background: "#f8fafc", border: "1px solid #dbeafe", color: "#1e3a8a", fontWeight: 600 }}>
+                  Live Status: {getLiveRouteStatus()}
+                </div>
+                <div style={{ height: "10px", width: "100%", background: "#e2e8f0", borderRadius: "999px", overflow: "hidden" }}>
+                  <div style={{ width: `${routeProgress}%`, height: "100%", background: "#2563eb", transition: "width 0.4s ease" }} />
+                </div>
+              </div>
+
               <div style={{ height: "500px", width: "100%", borderRadius: "10px", overflow: "hidden" }}>
                 <MapContainer
-                  center={[mapLocation.lat, mapLocation.lng]}
-                  zoom={13}
+                  center={getMapRouteCenter()}
+                  zoom={getMapRouteZoom()}
                   style={{ height: "100%", width: "100%" }}
                 >
                   <TileLayer
@@ -1023,19 +1279,23 @@ const NgoDashboard = () => {
                     }}
                   />
 
-                  {/* Animated Tracking Dot (Simulated) */}
-                  <Marker 
-                    position={[
-                      mapLocation.lat + (ngoCoords.lat - mapLocation.lat) * 0.5, 
-                      mapLocation.lng + (ngoCoords.lng - mapLocation.lng) * 0.5
-                    ]}
-                    icon={L.divIcon({ 
-                      className: 'tracking-icon', 
-                      html: "<div style='background:#f59e0b; padding:4px; border-radius:4px; font-size:10px; color:white; font-weight:bold; box-shadow:0 2px 4px rgba(0,0,0,0.2)'>🚛 TRUCK IN TRANSIT</div>", 
-                      iconSize: [100, 20],
-                      iconAnchor: [50, 10]
-                    })}
-                  />
+                  {/* Animated Tracking Marker (Simulated Live Delivery) */}
+                  {trackingPosition && (
+                    <Marker
+                      position={trackingPosition}
+                      icon={L.divIcon({
+                        className: 'tracking-icon',
+                        html: "<div style='background:#1d4ed8; padding:8px 10px; border-radius:12px; font-size:12px; color:white; font-weight:700; box-shadow:0 4px 12px rgba(0,0,0,0.15)'>🚛 ON ROUTE</div>",
+                        iconSize: [110, 28],
+                        iconAnchor: [55, 14]
+                      })}
+                    >
+                      <Popup>
+                        <strong>Live delivery position</strong><br/>
+                        {routeProgress}% complete
+                      </Popup>
+                    </Marker>
+                  )}
                 </MapContainer>
               </div>
             </div>

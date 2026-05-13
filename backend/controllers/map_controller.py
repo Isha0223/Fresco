@@ -4,7 +4,7 @@ from models import db
 
 map_bp = Blueprint('map', __name__)
 
-@map_bp.route('/api/map/locations', methods=['GET'])
+@map_bp.route('/locations', methods=['GET'])
 def get_all_locations():
     """
     Returns all stored coordinates for map markers.
@@ -23,7 +23,7 @@ def get_all_locations():
 
     return jsonify(marker_data), 200
 
-@map_bp.route('/api/map/locations', methods=['POST'])
+@map_bp.route('/locations', methods=['POST'])
 def add_location():
     """
     Allows adding a new marker to the map.
@@ -50,7 +50,7 @@ def add_location():
         db.session.rollback()
         return jsonify({"error": str(e)}), 500
 
-@map_bp.route('/api/map/locations/<int:loc_id>', methods=['DELETE'])
+@map_bp.route('/locations/<int:loc_id>', methods=['DELETE'])
 def delete_location(loc_id):
     """
     Removes a marker from the map/database.
@@ -58,4 +58,4 @@ def delete_location(loc_id):
     location = LiveLocation.query.get_or_404(loc_id)
     db.session.delete(location)
     db.session.commit()
-    return jsonify({"message": "Location deleted"}), 200
+    return jsonify({"message": "Location deleted"}), 200

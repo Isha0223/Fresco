@@ -22,12 +22,17 @@ import 'bootstrap/dist/css/bootstrap.min.css';
 import "./HomePage.css"; 
 
 const HomePage = () => {
+  // Refs for smooth scrolling
+  const startRef = useRef(null);
+  const findFoodRef = useRef(null);
   const aboutRef = useRef(null);
+  const contactRef = useRef(null);
 
-  const scrollToAbout = (e) => {
+  // Generic scroll handler
+  const scrollToSection = (e, ref) => {
     e.preventDefault();
-    if (aboutRef.current) {
-      aboutRef.current.scrollIntoView({ behavior: "smooth" });
+    if (ref.current) {
+      ref.current.scrollIntoView({ behavior: "smooth" });
     }
   };
 
@@ -53,10 +58,10 @@ const HomePage = () => {
           <div className="collapse navbar-collapse" id="navbarNav">
             <ul className="navbar-nav ms-auto align-items-center">
               <li className="nav-item"><Link to="/" className="nav-link px-3 text-dark">Home</Link></li>
-              <li className="nav-item"><Link to="/donate" className="nav-link px-3 text-dark">Start</Link></li>
-              <li className="nav-item"><Link to="/find" className="nav-link px-3 text-dark">Find Food</Link></li>
-              <li className="nav-item"><a href="#about" onClick={scrollToAbout} className="nav-link px-3 text-dark">About</a></li>
-              <li className="nav-item"><Link to="/contact" className="nav-link px-3 text-dark">Contact</Link></li>
+              <li className="nav-item"><a href="#start" onClick={(e) => scrollToSection(e, startRef)} className="nav-link px-3 text-dark">Start</a></li>
+              <li className="nav-item"><a href="#find" onClick={(e) => scrollToSection(e, findFoodRef)} className="nav-link px-3 text-dark">Find Food</a></li>
+              <li className="nav-item"><a href="#about" onClick={(e) => scrollToSection(e, aboutRef)} className="nav-link px-3 text-dark">About</a></li>
+              <li className="nav-item"><a href="#contact" onClick={(e) => scrollToSection(e, contactRef)} className="nav-link px-3 text-dark">Contact</a></li>
               <li className="nav-item ms-lg-3">
                 <Link to="/login" className="btn btn-outline-success rounded-pill px-4 me-2">Login</Link>
               </li>
@@ -68,12 +73,12 @@ const HomePage = () => {
         </div>
       </nav>
 
-      {/* --- HERO CAROUSEL --- */}
-      <section className="hero-carousel-wrapper position-relative" style={{ height: '85vh', overflow: 'hidden' }}>
+      {/* --- HERO CAROUSEL (Associated with "Start") --- */}
+      <section id="start" ref={startRef} className="hero-carousel-wrapper position-relative" style={{ height: '85vh', overflow: 'hidden' }}>
         <Swiper
           modules={[Navigation, EffectFade, Pagination]}
           effect={'fade'}
-          navigation={true} // Enabled arrows for manual swiping
+          navigation={true} 
           pagination={{ clickable: true }}
           loop={true}
           className="hero-swiper h-100"
@@ -85,7 +90,6 @@ const HomePage = () => {
           {carouselImages.map((img, index) => (
             <SwiperSlide key={index} className="h-100">
               <div className="position-relative h-100 w-100">
-                {/* Image with Blur Filter for Text Legibility */}
                 <img 
                   src={img} 
                   alt={`Slide ${index}`} 
@@ -101,7 +105,6 @@ const HomePage = () => {
                   }}
                 />
                 
-                {/* Overlay Text Content */}
                 <div className="position-absolute top-0 start-0 w-100 h-100 d-flex align-items-center" style={{ background: 'rgba(0,0,0,0.2)' }}>
                   <div className="container text-white px-4" style={{ zIndex: 10 }}>
                     <div className="badge bg-success mb-3 p-2 px-3 rounded-pill">New: AI Real-time tracking live</div>
@@ -144,8 +147,17 @@ const HomePage = () => {
         </div>
       </section>
 
-      {/* --- FOOTER --- */}
-      <footer className="footer bg-dark text-white py-5">
+      {/* --- FIND FOOD SECTION (Placeholder for scrolling) --- */}
+      <section id="find" ref={findFoodRef} className="py-5 bg-white text-center">
+        <div className="container py-5">
+          <h2 className="fw-bold">Find Food Near You</h2>
+          <p className="text-muted">Locate surplus food donations in real-time using our AI-driven map.</p>
+          <Link to="/find" className="btn btn-success rounded-pill px-4">Open Map</Link>
+        </div>
+      </section>
+
+      {/* --- FOOTER (Associated with "Contact") --- */}
+      <footer id="contact" ref={contactRef} className="footer bg-dark text-white py-5">
         <div className="container">
           <div className="row gy-4">
             <div className="col-lg-5">
@@ -154,6 +166,7 @@ const HomePage = () => {
                 <h3 className="m-0 h4 fw-bold">Fresco<span className="text-success">AI</span></h3>
               </div>
               <p className="text-secondary small">Automating logistics to ensure no meal goes to waste.</p>
+              <p className="text-secondary small">Contact us: info@frescoai.com</p>
             </div>
             <div className="col-6 col-lg-3">
               <h5 className="fw-bold mb-3 small">Platform</h5>

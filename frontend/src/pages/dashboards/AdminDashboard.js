@@ -1,6 +1,9 @@
 import React, { useState, useEffect, useRef } from 'react';
 import './AdminDashboard.css';
 import { Bar } from 'react-chartjs-2';
+import { MapContainer, TileLayer, Marker, Popup, Polyline } from 'react-leaflet';
+import L from 'leaflet';
+import 'leaflet/dist/leaflet.css';
 import {
   Chart as ChartJS, CategoryScale, LinearScale, PointElement, LineElement,
   BarElement, ArcElement, Title, Tooltip, Legend, Filler, RadialLinearScale
@@ -12,6 +15,14 @@ ChartJS.register(
   CategoryScale, LinearScale, PointElement, LineElement, BarElement,
   ArcElement, Title, Tooltip, Legend, Filler, RadialLinearScale
 );
+
+// Fix Leaflet marker icon paths in React
+delete L.Icon.Default.prototype._getIconUrl;
+L.Icon.Default.mergeOptions({
+  iconRetinaUrl: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.7.1/images/marker-icon-2x.png',
+  iconUrl: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.7.1/images/marker-icon.png',
+  shadowUrl: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.7.1/images/marker-shadow.png',
+});
 
 // Removed local LoginSignupPage to use global AuthContext
 
@@ -29,6 +40,10 @@ const AdminDashboard = () => {
 
   const [complaints, setComplaints] = useState([]);
   const [allNGOs, setAllNGOs] = useState([]);
+  const [selectedNgoHistory, setSelectedNgoHistory] = useState(null);
+
+  const selectedNgoOrders = selectedNgoHistory ? adminOrders.filter(o => o.ngoName === selectedNgoHistory.name) : [];
+  const selectedNgoAccepted = selectedNgoHistory ? adminAcceptedFood.filter(a => (a.acceptedBy || a.ngoName) === selectedNgoHistory.name) : [];
 
   // NEW: Menu Items for UserDashboard
   const [menuItems, setMenuItems] = useState(() => {
@@ -54,6 +69,36 @@ const AdminDashboard = () => {
   const [showNotifs, setShowNotifs] = useState(false);
   const analysisInFlightRef = useRef(false);
   const ngoStatsLoadedRef = useRef(false);
+
+  // --- HELPER FUNCTIONS (MUST BE DEFINED BEFORE STATE THAT USES THEM) ---
+  const CITY_COORDS = {
+    "hubballi": { lat: 15.3647, lng: 75.1240 },
+    "bangalore": { lat: 12.9716, lng: 77.5946 },
+    "chennai": { lat: 13.0827, lng: 80.2707 },
+    "mumbai": { lat: 19.0760, lng: 72.8777 },
+    "delhi": { lat: 28.6139, lng: 77.2090 },
+    "ballari": { lat: 15.1394, lng: 76.9214 },
+    "bellary": { lat: 15.1394, lng: 76.9214 },
+    "dharwad": { lat: 15.4589, lng: 75.0078 },
+    "belgaum": { lat: 15.8497, lng: 74.4977 },
+    "belagavi": { lat: 15.8497, lng: 74.4977 }
+  };
+
+  const getCoordsForLocation = (locationText) => {
+    const normalizedLocation = (locationText || '').toLowerCase();
+    const matchedCity = Object.keys(CITY_COORDS).find((city) => normalizedLocation.includes(city));
+    return matchedCity ? CITY_COORDS[matchedCity] : null;
+  };
+
+  const getCityKeyForLocation = (locationText) => {
+    const normalizedLocation = (locationText || '').toLowerCase();
+    return Object.keys(CITY_COORDS).find((city) => normalizedLocation.includes(city)) || null;
+  };
+
+  const getCityLabel = (cityKey) => {
+    if (!cityKey) return '';
+    return cityKey.charAt(0).toUpperCase() + cityKey.slice(1);
+  };
 
   useEffect(() => {
     const fetchNGOStats = async () => {
@@ -199,20 +244,23 @@ const AdminDashboard = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeTab, menuItems, stockCheck]);
 
-  const [donationList, setDonationList] = useState([
-    {
-      id: 1,
-      foodName: "Pasta",
-      status: "Logged",
-      provider: "Main Kitchen",
-      freshness: "95%",
-      prepTime: "12:00 PM",
-      preparedDate: "2024-01-15",
-      freshnessHours: "4",
-      location: "Vidyanagar, Hubballi",
-      image: null
-    }
-  ]);
+  const [donationList, setDonationList] = useState(() => {
+    const savedDonations = localStorage.getItem("admin_donation_list");
+    return savedDonations ? JSON.parse(savedDonations) : [
+      {
+        id: 1,
+        foodName: "Pasta",
+        status: "Logged",
+        provider: "Main Kitchen",
+        freshness: "95%",
+        prepTime: "12:00 PM",
+        preparedDate: "2024-01-15",
+        freshnessHours: "4",
+        location: "Vidyanagar, Hubballi",
+        image: null
+      }
+    ];
+  });
 
   const [selectedImage, setSelectedImage] = useState(null);
   const [imageBase64, setImageBase64] = useState(null);
@@ -230,6 +278,14 @@ const AdminDashboard = () => {
     location: ''
   });
 
+  const uploadLocationCityKey = getCityKeyForLocation(`${newDonation.location} ${newDonation.donorName}`);
+  const uploadLocationCoords = getCoordsForLocation(`${newDonation.location} ${newDonation.donorName}`);
+  const uploadLocationCityLabel = getCityLabel(uploadLocationCityKey);
+  const matchedNgosInCity = allNGOs.filter(ngo => {
+    const ngoCityKey = getCityKeyForLocation(`${ngo.city || ''} ${ngo.address || ''} ${ngo.name || ''}`);
+    return ngoCityKey && uploadLocationCityKey && ngoCityKey === uploadLocationCityKey;
+  });
+
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [inspectingFood, setInspectingFood] = useState(null);
 
@@ -238,6 +294,52 @@ const AdminDashboard = () => {
   const handleLogout = () => {
     logout();
     window.location.href = '/login';
+  };
+
+  const compressImageForStorage = (file, fallbackDataUrl) => new Promise((resolve) => {
+    const image = new Image();
+    image.onload = () => {
+      const maxSize = 640;
+      const scale = Math.min(1, maxSize / Math.max(image.width, image.height));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(image.width * scale));
+      canvas.height = Math.max(1, Math.round(image.height * scale));
+      const context = canvas.getContext('2d');
+      context.drawImage(image, 0, 0, canvas.width, canvas.height);
+      resolve(canvas.toDataURL('image/jpeg', 0.68));
+      URL.revokeObjectURL(image.src);
+    };
+    image.onerror = () => resolve(fallbackDataUrl);
+    image.src = URL.createObjectURL(file);
+  });
+
+  const saveFoodForNgo = (newFood) => {
+    const existing = JSON.parse(localStorage.getItem("food_list")) || [];
+    const storedFood = { ...newFood, image: undefined, foodImage: newFood.foodImage || newFood.image };
+    const limitedFoodList = [storedFood, ...existing.filter(food => food.id !== newFood.id)].slice(0, 25);
+    try {
+      localStorage.setItem("food_list", JSON.stringify(limitedFoodList));
+      window.dispatchEvent(new Event("fresco-food-list-updated"));
+    } catch (error) {
+      try {
+        const smallerFoodList = [storedFood, ...existing.filter(food => food.id !== newFood.id)].slice(0, 8);
+        localStorage.setItem("food_list", JSON.stringify(smallerFoodList));
+        window.dispatchEvent(new Event("fresco-food-list-updated"));
+      } catch (storageError) {
+        alert("Food details were not saved because browser storage is full. Delete older uploaded food items and try again.");
+        throw storageError;
+      }
+    }
+  };
+
+  const saveAdminDonations = (donations) => {
+    setDonationList(donations);
+    const lightweightDonations = donations.map((donation) => ({
+      ...donation,
+      image: undefined,
+      foodImage: undefined
+    }));
+    localStorage.setItem("admin_donation_list", JSON.stringify(lightweightDonations));
   };
 
   const handleImageChange = (e) => {
@@ -292,7 +394,7 @@ const AdminDashboard = () => {
       freshnessHours: ''
     }));
     const reader = new FileReader();
-    reader.onloadend = () => {
+    reader.onloadend = async () => {
       if (reader.result && reader.result.length > 100) { // Ensure valid base64 data
         let imageDataUrl = reader.result;
         const fallbackMime = fallbackMimeByExtension[fileExtension] || 'image/jpeg';
@@ -304,8 +406,9 @@ const AdminDashboard = () => {
           }
         }
 
-        setSelectedImage(imageDataUrl);
-        setImageBase64(imageDataUrl);
+        const storageImage = await compressImageForStorage(file, imageDataUrl);
+        setSelectedImage(storageImage);
+        setImageBase64(storageImage);
       } else {
         alert("Failed to process image. Please try again.");
       }
@@ -314,14 +417,6 @@ const AdminDashboard = () => {
       alert("Error reading image file. Please try again.");
     };
     reader.readAsDataURL(file);
-  };
-
-  const CITY_COORDS = {
-    "hubballi": { lat: 15.3647, lng: 75.1240 },
-    "bangalore": { lat: 12.9716, lng: 77.5946 },
-    "chennai": { lat: 13.0827, lng: 80.2707 },
-    "mumbai": { lat: 19.0760, lng: 72.8777 },
-    "delhi": { lat: 28.6139, lng: 77.2090 }
   };
 
   const simulateAIAnalysis = async (isRescan = false, foodItem = null) => {
@@ -407,27 +502,35 @@ const AdminDashboard = () => {
       return;
     }
 
+    const locationCoords = getCoordsForLocation(`${newDonation.location} ${newDonation.donorName}`);
+    const pickupLocation = newDonation.location.trim();
+
     const newFood = {
       id: Date.now(),
       name: newDonation.foodName,
+      foodName: newDonation.foodName,
       qty: newDonation.quantity,
+      quantity: newDonation.quantity,
       type: "Meal",
       freshness: parseInt(newDonation.freshnessScore) || 80,
       prepTime: newDonation.prepTime || new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       preparedDate: newDonation.preparedDate || new Date().toISOString().split('T')[0],
       freshnessHours: newDonation.freshnessHours || "4",
       image: imageBase64, // Ensure image data is stored
+      foodImage: imageBase64,
       distance: Math.floor(Math.random() * 5) + 1,
       donorName: newDonation.donorName || "General Admin",
-      location: newDonation.location || "Main Office",
-      lat: CITY_COORDS[newDonation.location.toLowerCase()]?.lat || (15.3647 + (Math.random() - 0.5) * 0.1),
-      lng: CITY_COORDS[newDonation.location.toLowerCase()]?.lng || (75.1240 + (Math.random() - 0.5) * 0.1),
+      location: pickupLocation || "Main Office",
+      locationName: pickupLocation || "Main Office",
+      pickupCity: uploadLocationCityLabel || 'Hubballi',
+      lat: locationCoords?.lat || CITY_COORDS.hubballi.lat,
+      lng: locationCoords?.lng || CITY_COORDS.hubballi.lng,
       status: "Available",
-      aiStatus: newDonation.aiStatus || "Good"
+      aiStatus: newDonation.aiStatus || "Good",
+      uploadedAt: new Date().toISOString()
     };
 
-    const existing = JSON.parse(localStorage.getItem("food_list")) || [];
-    localStorage.setItem("food_list", JSON.stringify([newFood, ...existing]));
+    saveFoodForNgo(newFood);
 
     const donation = {
       id: newFood.id,
@@ -437,13 +540,12 @@ const AdminDashboard = () => {
       prepTime: newFood.prepTime,
       preparedDate: newFood.preparedDate,
       freshnessHours: newFood.freshnessHours,
-      image: newFood.image,
       donorName: newFood.donorName,
       location: newFood.location,
       aiStatus: newFood.aiStatus || "Good"
     };
 
-    setDonationList([donation, ...donationList]);
+    saveAdminDonations([donation, ...donationList]);
     setNewDonation({ foodName: '', quantity: '', prepTime: '', preparedDate: '', freshnessHours: '', description: '', freshnessScore: null, donorName: '', location: '' });
     setSelectedImage(null);
     setImageBase64(null);
@@ -973,8 +1075,8 @@ const AdminDashboard = () => {
                   <input type="text" placeholder="e.g. 4 hours" value={newDonation.freshnessHours} onChange={e => setNewDonation({ ...newDonation, freshnessHours: e.target.value })} required style={{ padding: '12px', borderRadius: '8px', border: '1px solid #cbd5e1', width: '100%' }} />
                 </div>
 
-                <input type="text" placeholder="Donor Name (Caterer/Hotel)" value={newDonation.donorName} onChange={e => setNewDonation({ ...newDonation, donorName: e.target.value })} required style={{ padding: '12px', borderRadius: '8px', border: '1px solid #cbd5e1' }} />
-                <input type="text" placeholder="Pickup Address / Location" value={newDonation.location} onChange={e => setNewDonation({ ...newDonation, location: e.target.value })} required style={{ padding: '12px', borderRadius: '8px', border: '1px solid #cbd5e1' }} />
+                <input type="text" placeholder="Restaurant/Place Name" value={newDonation.donorName} onChange={e => setNewDonation({ ...newDonation, donorName: e.target.value })} required style={{ padding: '12px', borderRadius: '8px', border: '1px solid #cbd5e1' }} />
+                <input type="text" placeholder="From where the food is present" value={newDonation.location} onChange={e => setNewDonation({ ...newDonation, location: e.target.value })} required style={{ padding: '12px', borderRadius: '8px', border: '1px solid #cbd5e1' }} />
 
                 <div
                   style={{
@@ -1008,6 +1110,65 @@ const AdminDashboard = () => {
                 <button type="submit" style={{ padding: '15px', background: '#2a9d8f', color: 'white', border: 'none', borderRadius: '8px', cursor: 'pointer', fontWeight: 'bold', fontSize: '16px' }}>
                   Submit & Notify Nearby NGOs
                 </button>
+
+                {uploadLocationCoords && (
+                  <div style={{ marginTop: '25px', background: '#f8fafc', border: '1px solid #cbd5e1', borderRadius: '18px', overflow: 'hidden' }}>
+                    <div style={{ padding: '18px 22px', borderBottom: '1px solid #e2e8f0' }}>
+                      <h4 style={{ margin: 0, fontSize: '18px', color: '#0f172a' }}>Route Preview ({uploadLocationCityLabel || 'Detected City'})</h4>
+                      <p style={{ margin: '8px 0 0 0', color: '#64748b', fontSize: '14px' }}>
+                        Showing destination NGOs for {uploadLocationCityLabel || 'the selected location'} only.
+                      </p>
+                    </div>
+                    <div style={{ height: '340px', position: 'relative' }}>
+                      <MapContainer
+                        center={[uploadLocationCoords.lat, uploadLocationCoords.lng]}
+                        zoom={9}
+                        style={{ width: '100%', height: '100%' }}
+                      >
+                        <TileLayer
+                          url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+                          attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+                        />
+                        <Marker position={[uploadLocationCoords.lat, uploadLocationCoords.lng]}>
+                          <Popup>
+                            <strong>Pickup Location</strong><br />
+                            {newDonation.donorName || 'Caterer Pickup'}<br />
+                            {newDonation.location || 'Location'}
+                          </Popup>
+                        </Marker>
+                        {matchedNgosInCity.map((ngo, index) => {
+                          const ngoCoords = getCoordsForLocation(`${ngo.city || ngo.address || ngo.name}`);
+                          if (!ngoCoords) return null;
+                          return (
+                            <React.Fragment key={index}>
+                              <Marker position={[ngoCoords.lat, ngoCoords.lng]}>
+                                <Popup>
+                                  <strong>{ngo.name}</strong><br />
+                                  {ngo.city || ngo.address || 'NGO Location'}
+                                </Popup>
+                              </Marker>
+                              <Polyline
+                                positions={[[uploadLocationCoords.lat, uploadLocationCoords.lng], [ngoCoords.lat, ngoCoords.lng]]}
+                                pathOptions={{ color: '#2563eb', weight: 4, opacity: 0.7, dashArray: '8, 8' }}
+                              />
+                            </React.Fragment>
+                          );
+                        })}
+                      </MapContainer>
+                    </div>
+                    <div style={{ padding: '18px 22px', background: '#ffffff' }}>
+                      {matchedNgosInCity.length > 0 ? (
+                        <p style={{ margin: 0, color: '#0f172a', fontWeight: '600' }}>
+                          Found {matchedNgosInCity.length} nearby {matchedNgosInCity.length === 1 ? 'NGO' : 'NGOs'} in {uploadLocationCityLabel}.
+                        </p>
+                      ) : (
+                        <p style={{ margin: 0, color: '#7c3aed', fontWeight: '600' }}>
+                          No registered NGOs found in {uploadLocationCityLabel || 'this city'}. Please update the location name to match a known city.
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                )}
               </form>
             </div>
           )}
@@ -1420,11 +1581,80 @@ const AdminDashboard = () => {
                         </div>
 
                         <div style={{ marginTop: '25px', display: 'flex', gap: '10px' }}>
-                          <button style={{ flex: 1, padding: '12px', background: '#0f172a', color: '#fff', border: 'none', borderRadius: '12px', fontWeight: '700', cursor: 'pointer', fontSize: '14px' }}>View History</button>
+                          <button
+                            onClick={() => setSelectedNgoHistory(ngo)}
+                            style={{ flex: 1, padding: '12px', background: '#0f172a', color: '#fff', border: 'none', borderRadius: '12px', fontWeight: '700', cursor: 'pointer', fontSize: '14px' }}
+                          >
+                            View History
+                          </button>
                           <button style={{ padding: '12px', background: '#f1f5f9', color: '#0f172a', border: 'none', borderRadius: '12px', fontWeight: '700', cursor: 'pointer', fontSize: '14px' }}>Contact</button>
                         </div>
                       </div>
                     ))}
+                  </div>
+                </div>
+              )}
+
+              {selectedNgoHistory && (
+                <div style={{ position: 'fixed', inset: 0, background: 'rgba(15, 23, 42, 0.75)', display: 'flex', justifyContent: 'center', alignItems: 'center', padding: '24px', zIndex: 4000 }}>
+                  <div style={{ width: '100%', maxWidth: '750px', background: '#fff', borderRadius: '24px', boxShadow: '0 30px 80px rgba(15,23,42,0.2)', overflow: 'hidden' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '24px 28px', borderBottom: '1px solid #e5e7eb' }}>
+                      <div>
+                        <h3 style={{ margin: 0, fontSize: '24px', color: '#0f172a' }}>{selectedNgoHistory.name} - History</h3>
+                        <p style={{ margin: '8px 0 0 0', color: '#475569', fontSize: '14px' }}>Track the order history and activity for this registered NGO.</p>
+                      </div>
+                      <button onClick={() => setSelectedNgoHistory(null)} style={{ border: 'none', background: 'transparent', fontSize: '26px', cursor: 'pointer', color: '#0f172a' }}>×</button>
+                    </div>
+
+                    <div style={{ padding: '22px 28px', display: 'grid', gap: '20px', maxHeight: '560px', overflowY: 'auto' }}>
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
+                        <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '18px', padding: '20px' }}>
+                          <p style={{ margin: 0, fontSize: '11px', color: '#94a3b8', fontWeight: '700', textTransform: 'uppercase' }}>Orders Placed</p>
+                          <p style={{ margin: '12px 0 0 0', fontSize: '32px', fontWeight: '800', color: '#0f172a' }}>{selectedNgoOrders.length}</p>
+                        </div>
+                        <div style={{ background: '#f0fdf4', border: '1px solid #dcfce7', borderRadius: '18px', padding: '20px' }}>
+                          <p style={{ margin: 0, fontSize: '11px', color: '#16a34a', fontWeight: '700', textTransform: 'uppercase' }}>Delivered/Eared</p>
+                          <p style={{ margin: '12px 0 0 0', fontSize: '32px', fontWeight: '800', color: '#166534' }}>{selectedNgoAccepted.length}</p>
+                        </div>
+                      </div>
+
+                      <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '18px', padding: '20px' }}>
+                        <h4 style={{ margin: 0, color: '#0f172a', fontSize: '18px', fontWeight: '800' }}>Recent Order Records</h4>
+                        {selectedNgoOrders.length === 0 ? (
+                          <p style={{ margin: '18px 0 0 0', color: '#64748b', fontSize: '14px' }}>No order history is available for this NGO yet.</p>
+                        ) : (
+                          <div style={{ display: 'grid', gap: '14px', marginTop: '18px' }}>
+                            {selectedNgoOrders.slice(0, 10).map(order => (
+                              <div key={order.id || order.pickupToken} style={{ background: '#fff', border: '1px solid #e2e8f0', borderRadius: '16px', padding: '18px' }}>
+                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                                  <div>
+                                    <p style={{ margin: 0, fontSize: '15px', color: '#0f172a', fontWeight: '700' }}>{order.name || order.foodItems || 'Food Pickup'}</p>
+                                    <p style={{ margin: '6px 0 0 0', fontSize: '13px', color: '#64748b' }}>Order ID: {order.id || order.pickupToken || 'N/A'}</p>
+                                  </div>
+                                  <span style={{ padding: '6px 12px', borderRadius: '999px', fontSize: '12px', fontWeight: '700', color: { Accepted: '#166534', Verified: '#1d4ed8' }[order.status] || '#0f172a', background: order.status === 'Accepted' ? '#dcfce7' : '#eff6ff' }}>
+                                    {order.status || 'Pending'}
+                                  </span>
+                                </div>
+                                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: '12px', marginTop: '14px' }}>
+                                  <div>
+                                    <p style={{ margin: 0, fontSize: '11px', color: '#94a3b8', fontWeight: '700', textTransform: 'uppercase' }}>Volunteer</p>
+                                    <p style={{ margin: '8px 0 0 0', fontSize: '13px', color: '#475569' }}>{order.assignedVolunteer || 'Unassigned'}</p>
+                                  </div>
+                                  <div>
+                                    <p style={{ margin: 0, fontSize: '11px', color: '#94a3b8', fontWeight: '700', textTransform: 'uppercase' }}>Qty</p>
+                                    <p style={{ margin: '8px 0 0 0', fontSize: '13px', color: '#475569' }}>{order.qty || order.quantity || 'N/A'}</p>
+                                  </div>
+                                  <div>
+                                    <p style={{ margin: 0, fontSize: '11px', color: '#94a3b8', fontWeight: '700', textTransform: 'uppercase' }}>Claimed At</p>
+                                    <p style={{ margin: '8px 0 0 0', fontSize: '13px', color: '#475569' }}>{order.claimedAt || order.acceptedAt || 'N/A'}</p>
+                                  </div>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    </div>
                   </div>
                 </div>
               )}
@@ -1527,6 +1757,7 @@ const AdminDashboard = () => {
               <div className="complaints-list" style={{ display: 'grid', gap: '20px' }}>
                 {complaints.length > 0 ? complaints.map(c => {
                   const isPositive = c.type === 'Feedback' || (c.rating && c.rating >= 4);
+                  const submittedBy = c.user || c.from || c.name || c.email || 'Anonymous';
                   return (
                     <div key={c.id} style={{
                       border: isPositive ? '2px solid #dcfce7' : '2px solid #fee2e2',
@@ -1552,7 +1783,7 @@ const AdminDashboard = () => {
                             {(c.role || 'USER').toUpperCase()}
                           </span>
 
-                          <span style={{ fontSize: '15px', fontWeight: '800', color: '#1e293b', marginLeft: '5px' }}>{c.user || c.from || 'Anonymous'}</span>
+                          <span style={{ fontSize: '15px', fontWeight: '800', color: '#1e293b', marginLeft: '5px' }}>{submittedBy}</span>
                           <span style={{ fontSize: '12px', color: '#94a3b8' }}>{c.date || c.timestamp || 'Recently'}</span>
                         </div>
                         <p style={{ margin: 0, color: '#334155', fontSize: '16px', lineHeight: '1.6', fontWeight: '500' }}>{c.issue || c.comment || c.message}</p>
