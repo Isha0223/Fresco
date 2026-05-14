@@ -30,6 +30,13 @@ const CITY_COORDS = {
 
 const DEFAULT_FOOD_PLACEHOLDER = "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='300' height='200'><rect width='300' height='200' fill='%23f3f4f6'/><text x='150' y='100' dominant-baseline='middle' text-anchor='middle' font-family='Arial' font-size='18' fill='%23626a75'>No%20Image%20Provided</text></svg>";
 
+// --- NEARBY NGOs FOR BALLARI ---
+const NGO_NEAR_BALLARI = [
+  { name: "Helping Hands Ballari", lat: 15.1494, lng: 76.9314 },
+  { name: "Food for All NGO", lat: 15.1294, lng: 76.9114 },
+  { name: "Community Support Ballari", lat: 15.1594, lng: 76.9414 }
+];
+
 const getCoordsForLocation = (locationText, fallback = CITY_COORDS["Hubballi"]) => {
   const normalizedLocation = (locationText || '').toLowerCase();
   const matchedCity = Object.keys(CITY_COORDS).find((city) => normalizedLocation.includes(city.toLowerCase()));
@@ -484,10 +491,10 @@ const NgoDashboard = () => {
     const file = e.target.files[0];
     if (!file) return;
 
-    const supportedFormats = ['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'tiff', 'avif', 'ico', 'heic', 'heif'];
+    const supportedFormats = ['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'tiff', 'avif', 'ico', 'heic', 'heif', 'jfif', 'jif', 'jifi'];
     const fileExtension = file.name.split('.').pop()?.toLowerCase();
     if (!supportedFormats.includes(fileExtension)) {
-      alert("Please select a valid image file (jpg, jpeg, png, gif, webp, bmp, tiff, avif, ico, heic, heif)");
+      alert("Please select a valid image file (jpg, jpeg, png, gif, webp, bmp, tiff, avif, ico, heic, heif, jfif, jif, jifi)");
       return;
     }
 
@@ -953,7 +960,7 @@ const NgoDashboard = () => {
             <div style={{ border: '2px dashed #cbd5e1', padding: '30px', textAlign: 'center', borderRadius: '15px', background: '#f8fafc', marginBottom: '20px' }}>
               <input
                 type="file"
-                accept="image/*,.jpg,.jpeg,.png,.gif,.webp,.bmp,.tiff,.avif,.ico,.heic,.heif"
+                accept="image/*,.jpg,.jpeg,.png,.gif,.webp,.bmp,.tiff,.avif,.ico,.heic,.heif,.jfif,.jif,.jifi"
                 onChange={handleScanImageChange}
                 style={{ marginBottom: '15px' }}
               />
@@ -1296,6 +1303,16 @@ const NgoDashboard = () => {
                       </Popup>
                     </Marker>
                   )}
+
+                  {/* Nearby NGOs for Ballari Caterers */}
+                  {mapLocation.locationName && mapLocation.locationName.toLowerCase().includes('ballari') && NGO_NEAR_BALLARI.map(ngo => (
+                    <Marker key={ngo.name} position={[ngo.lat, ngo.lng]} icon={L.divIcon({ className: 'custom-div-icon', html: "<div style='background-color:#ff6b6b;width:12px;height:12px;border-radius:50%;border:2px solid white;'></div>", iconSize: [12, 12], iconAnchor: [6, 6] })}>
+                      <Popup>
+                        <strong>Nearby NGO</strong><br/>
+                        {ngo.name}
+                      </Popup>
+                    </Marker>
+                  ))}
                 </MapContainer>
               </div>
             </div>

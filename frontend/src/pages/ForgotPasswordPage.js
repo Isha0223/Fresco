@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
+import { useAuth } from '../context/AuthContext';
 import Footer from '../components/Footer';
 import './LoginSignupPage.css';
 
@@ -14,6 +15,7 @@ const ForgotPasswordPage = () => {
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [successMessage, setSuccessMessage] = useState('');
+  const { resetPassword } = useAuth();
   const navigate = useNavigate();
 
   const handleInputChange = (e) => {
@@ -54,20 +56,20 @@ const ForgotPasswordPage = () => {
     e.preventDefault();
     if (!validateForm()) return;
 
-    // Simulate password reset API call
     try {
-      // In a real app, you would call your API here
-      // await axios.post('/api/reset-password', { email: formData.email, password: formData.newPassword });
-      
-      setSuccessMessage('Password reset successfully! Redirecting to login...');
-      
-      // Redirect to login after 2 seconds
+      const data = await resetPassword({
+        email: formData.email.trim().toLowerCase(),
+        newPassword: formData.newPassword
+      });
+
+      setSuccessMessage(data.message || 'Password reset successfully! Redirecting to login...');
+      setErrors({});
       setTimeout(() => {
         navigate('/login');
       }, 2000);
     } catch (err) {
       console.error("Password reset failed", err);
-      setErrors({ submit: 'Failed to reset password. Please try again.' });
+      setErrors({ submit: err.message || 'Failed to reset password. Please try again.' });
     }
   };
 

@@ -61,6 +61,62 @@ def create_app():
 
     # ------------------ AUTH ROUTES (SQL) ------------------
 
+    @app.route('/api/auth/reset-password', methods=['POST'])
+    def reset_password_fallback():
+        data = request.get_json()
+        if not data:
+            return jsonify({"message": "No data provided"}), 400
+
+        email = data.get('email', '').strip().lower()
+        password = data.get('password')
+
+        if not email or not password:
+            return jsonify({"message": "Missing email or password"}), 400
+
+        if len(password) < 6:
+            return jsonify({"message": "Password must be at least 6 characters"}), 400
+
+        user = models.User.query.filter_by(email=email).first()
+
+        if not user and users_collection is not None:
+            legacy_user = users_collection.find_one({"email": email})
+            if legacy_user:
+                user = models.User(
+                    name=legacy_user.get('name', email.split('@')[0]),
+                    email=email,
+                    phone=legacy_user.get('phone'),
+                    role=legacy_user.get('role', 'User'),
+                    username=legacy_user.get('username', email.split('@')[0]),
+                    status=legacy_user.get('status', 'Active')
+                )
+                db.session.add(user)
+
+        if not user:
+            return jsonify({"message": "No account found with this email"}), 404
+
+        try:
+            user.set_password(password)
+            db.session.commit()
+
+            if users_collection is not None:
+                users_collection.update_one(
+                    {"email": user.email},
+                    {"$set": {
+                        "name": user.name,
+                        "email": user.email,
+                        "password": user.password,
+                        "role": user.role,
+                        "phone": user.phone,
+                        "status": user.status
+                    }},
+                    upsert=True
+                )
+
+            return jsonify({"message": "Password reset successfully. You can now sign in with your new password."}), 200
+        except Exception as e:
+            db.session.rollback()
+            return jsonify({"message": "Database error", "details": str(e)}), 500
+
     # ------------------ AUTH ROUTES (MongoDB) ------------------
 
     # ------------------ HOME ------------------

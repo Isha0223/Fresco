@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import './AdminDashboard.css';
 import { Bar } from 'react-chartjs-2';
-import { MapContainer, TileLayer, Marker, Popup, Polyline } from 'react-leaflet';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import {
@@ -45,14 +44,6 @@ const AdminDashboard = () => {
   const selectedNgoOrders = selectedNgoHistory ? adminOrders.filter(o => o.ngoName === selectedNgoHistory.name) : [];
   const selectedNgoAccepted = selectedNgoHistory ? adminAcceptedFood.filter(a => (a.acceptedBy || a.ngoName) === selectedNgoHistory.name) : [];
 
-  // NEW: Menu Items for UserDashboard
-  const [menuItems, setMenuItems] = useState(() => {
-    try {
-      const saved = localStorage.getItem('dish_library_custom');
-      return saved ? JSON.parse(saved) : [];
-    } catch (e) { return []; }
-  });
-
   // NEW: Stock/Ingredients for Caterer
   const [stockCheck, setStockCheck] = useState(() => {
     try {
@@ -64,7 +55,6 @@ const AdminDashboard = () => {
     } catch (e) { return []; }
   });
 
-  const [newMenuItem, setNewMenuItem] = useState({ name: '', price: '', category: 'Veg', description: '' });
   const [newStockItem, setNewStockItem] = useState({ item: '', status: 'Present', qty: '' });
   const [showNotifs, setShowNotifs] = useState(false);
   const analysisInFlightRef = useRef(false);
@@ -231,7 +221,6 @@ const AdminDashboard = () => {
       }
     };
 
-    localStorage.setItem('dish_library_custom', JSON.stringify(menuItems));
     localStorage.setItem('caterer_stock', JSON.stringify(stockCheck));
 
     if (!ngoStatsLoadedRef.current) {
@@ -242,7 +231,7 @@ const AdminDashboard = () => {
     window.addEventListener('storage', loadData);
     return () => window.removeEventListener('storage', loadData);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeTab, menuItems, stockCheck]);
+  }, [activeTab, stockCheck]);
 
   const [donationList, setDonationList] = useState(() => {
     const savedDonations = localStorage.getItem("admin_donation_list");
@@ -279,12 +268,7 @@ const AdminDashboard = () => {
   });
 
   const uploadLocationCityKey = getCityKeyForLocation(`${newDonation.location} ${newDonation.donorName}`);
-  const uploadLocationCoords = getCoordsForLocation(`${newDonation.location} ${newDonation.donorName}`);
   const uploadLocationCityLabel = getCityLabel(uploadLocationCityKey);
-  const matchedNgosInCity = allNGOs.filter(ngo => {
-    const ngoCityKey = getCityKeyForLocation(`${ngo.city || ''} ${ngo.address || ''} ${ngo.name || ''}`);
-    return ngoCityKey && uploadLocationCityKey && ngoCityKey === uploadLocationCityKey;
-  });
 
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [inspectingFood, setInspectingFood] = useState(null);
@@ -552,22 +536,6 @@ const AdminDashboard = () => {
     alert("✅ Food uploaded! Details including Donor & Location are now visible to NGOs.");
   };
 
-  const handleMenuSubmit = (e) => {
-    e.preventDefault();
-    if (!imageBase64) return alert("Please upload a dish image!");
-    const newItem = {
-      id: `custom-${Date.now()}`,
-      ...newMenuItem,
-      price: parseFloat(newMenuItem.price),
-      image: imageBase64
-    };
-    setMenuItems([newItem, ...menuItems]);
-    setNewMenuItem({ name: '', price: '', category: 'Veg', description: '' });
-    setSelectedImage(null);
-    setImageBase64(null);
-    alert("✅ Menu item added! It will now appear in User Dashboard.");
-  };
-
   const handleStockSubmit = (e) => {
     e.preventDefault();
     if (!newStockItem.item) return;
@@ -621,7 +589,7 @@ const AdminDashboard = () => {
     <div className="admin-container" style={{ display: 'flex', minHeight: '100vh', fontFamily: 'sans-serif', background: 'linear-gradient(to right, #172554 280px, #f1f5f9 280px)' }}>
       <aside style={{ width: '280px', background: 'linear-gradient(180deg, #1e3a8a 0%, #172554 100%)', padding: '0', display: 'flex', flexDirection: 'column', boxShadow: '4px 0 10px rgba(0,0,0,0.1)', height: '100vh', position: 'sticky', top: 0 }}>
         <div style={{ padding: '30px 20px' }}>
-          <h2 style={{ color: '#fff', margin: 0, fontSize: '28px', fontWeight: '800', letterSpacing: '1px', textTransform: 'uppercase' }}>OWNER</h2>
+          <h2 style={{ color: '#fff', margin: 0, fontSize: '28px', fontWeight: '800', letterSpacing: '1px', textTransform: 'uppercase' }}>ADMIN</h2>
           <p style={{ color: '#93c5fd', fontSize: '12px', marginTop: '5px', opacity: 0.8 }}>Administrative Control Center</p>
         </div>
 
@@ -629,9 +597,8 @@ const AdminDashboard = () => {
           {[
             { id: 'dashboard', icon: '📊', label: 'Dashboard' },
             { id: 'upload-food', icon: '🥘', label: 'Add Leftover Food' },
-            { id: 'add-menu-item', icon: '🍽️', label: 'Add Menu Item' },
-            { id: 'stock-check', icon: '📦', label: 'Stock Check' },
-            { id: 'bookings', icon: '📅', label: 'Owner' },
+            { id: 'stock', icon: '📦', label: 'Stock' },
+            { id: 'bookings', icon: '📅', label: 'User' },
             { id: 'ngo-overview', icon: '🏢', label: 'NGO Overview' },
             { id: 'feedback', icon: '✨', label: 'Feedback' },
           ].map((item) => (
@@ -646,7 +613,7 @@ const AdminDashboard = () => {
                 color: '#fff',
                 border: 'none',
                 borderLeft: activeTab === item.id ? '5px solid #60a5fa' : '5px solid transparent',
-                fontSize: '15px',
+                fontSize: '17px',
                 fontWeight: activeTab === item.id ? '800' : '500',
                 transition: 'all 0.2s ease',
                 display: 'flex',
@@ -656,7 +623,7 @@ const AdminDashboard = () => {
                 marginBottom: '4px'
               }}
             >
-              <span style={{ fontSize: '20px' }}>{item.icon}</span>
+              <span style={{ fontSize: '22px' }}>{item.icon}</span>
               {item.label}
             </button>
           ))}
@@ -674,7 +641,7 @@ const AdminDashboard = () => {
               fontWeight: 'bold',
               textAlign: 'center',
               width: '100%',
-              fontSize: '14px',
+              fontSize: '16px',
               borderTop: '1px solid rgba(255,255,255,0.1)'
             }}
           >
@@ -1066,7 +1033,24 @@ const AdminDashboard = () => {
                   </div>
                   <div>
                     <label style={{ fontSize: '12px', color: '#64748b', fontWeight: '600', marginBottom: '5px', display: 'block' }}>Prepared Time</label>
-                    <input type="time" value={newDonation.prepTime} onChange={e => setNewDonation({ ...newDonation, prepTime: e.target.value })} required style={{ padding: '12px', borderRadius: '8px', border: '1px solid #cbd5e1', width: '100%' }} />
+                    <div style={{ display: 'flex', gap: '5px' }}>
+                      <input 
+                        type="text" 
+                        placeholder="HH:MM" 
+                        value={newDonation.prepTime.split(' ')[0] || ''} 
+                        onChange={e => setNewDonation({ ...newDonation, prepTime: e.target.value + ' ' + (newDonation.prepTime.split(' ')[1] || 'AM') })} 
+                        required 
+                        style={{ flex: 1, padding: '12px', borderRadius: '8px', border: '1px solid #cbd5e1' }} 
+                      />
+                      <select 
+                        value={newDonation.prepTime.split(' ')[1] || 'AM'} 
+                        onChange={e => setNewDonation({ ...newDonation, prepTime: (newDonation.prepTime.split(' ')[0] || '12:00') + ' ' + e.target.value })} 
+                        style={{ padding: '12px', borderRadius: '8px', border: '1px solid #cbd5e1', minWidth: '70px' }}
+                      >
+                        <option>AM</option>
+                        <option>PM</option>
+                      </select>
+                    </div>
                   </div>
                 </div>
 
@@ -1075,7 +1059,7 @@ const AdminDashboard = () => {
                   <input type="text" placeholder="e.g. 4 hours" value={newDonation.freshnessHours} onChange={e => setNewDonation({ ...newDonation, freshnessHours: e.target.value })} required style={{ padding: '12px', borderRadius: '8px', border: '1px solid #cbd5e1', width: '100%' }} />
                 </div>
 
-                <input type="text" placeholder="Restaurant/Place Name" value={newDonation.donorName} onChange={e => setNewDonation({ ...newDonation, donorName: e.target.value })} required style={{ padding: '12px', borderRadius: '8px', border: '1px solid #cbd5e1' }} />
+                <input type="text" placeholder="Restaurant/Caterer Name" value={newDonation.donorName} onChange={e => setNewDonation({ ...newDonation, donorName: e.target.value })} required style={{ padding: '12px', borderRadius: '8px', border: '1px solid #cbd5e1', width: '100%' }} />
                 <input type="text" placeholder="From where the food is present" value={newDonation.location} onChange={e => setNewDonation({ ...newDonation, location: e.target.value })} required style={{ padding: '12px', borderRadius: '8px', border: '1px solid #cbd5e1' }} />
 
                 <div
@@ -1110,158 +1094,47 @@ const AdminDashboard = () => {
                 <button type="submit" style={{ padding: '15px', background: '#2a9d8f', color: 'white', border: 'none', borderRadius: '8px', cursor: 'pointer', fontWeight: 'bold', fontSize: '16px' }}>
                   Submit & Notify Nearby NGOs
                 </button>
-
-                {uploadLocationCoords && (
-                  <div style={{ marginTop: '25px', background: '#f8fafc', border: '1px solid #cbd5e1', borderRadius: '18px', overflow: 'hidden' }}>
-                    <div style={{ padding: '18px 22px', borderBottom: '1px solid #e2e8f0' }}>
-                      <h4 style={{ margin: 0, fontSize: '18px', color: '#0f172a' }}>Route Preview ({uploadLocationCityLabel || 'Detected City'})</h4>
-                      <p style={{ margin: '8px 0 0 0', color: '#64748b', fontSize: '14px' }}>
-                        Showing destination NGOs for {uploadLocationCityLabel || 'the selected location'} only.
-                      </p>
-                    </div>
-                    <div style={{ height: '340px', position: 'relative' }}>
-                      <MapContainer
-                        center={[uploadLocationCoords.lat, uploadLocationCoords.lng]}
-                        zoom={9}
-                        style={{ width: '100%', height: '100%' }}
-                      >
-                        <TileLayer
-                          url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-                          attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-                        />
-                        <Marker position={[uploadLocationCoords.lat, uploadLocationCoords.lng]}>
-                          <Popup>
-                            <strong>Pickup Location</strong><br />
-                            {newDonation.donorName || 'Caterer Pickup'}<br />
-                            {newDonation.location || 'Location'}
-                          </Popup>
-                        </Marker>
-                        {matchedNgosInCity.map((ngo, index) => {
-                          const ngoCoords = getCoordsForLocation(`${ngo.city || ngo.address || ngo.name}`);
-                          if (!ngoCoords) return null;
-                          return (
-                            <React.Fragment key={index}>
-                              <Marker position={[ngoCoords.lat, ngoCoords.lng]}>
-                                <Popup>
-                                  <strong>{ngo.name}</strong><br />
-                                  {ngo.city || ngo.address || 'NGO Location'}
-                                </Popup>
-                              </Marker>
-                              <Polyline
-                                positions={[[uploadLocationCoords.lat, uploadLocationCoords.lng], [ngoCoords.lat, ngoCoords.lng]]}
-                                pathOptions={{ color: '#2563eb', weight: 4, opacity: 0.7, dashArray: '8, 8' }}
-                              />
-                            </React.Fragment>
-                          );
-                        })}
-                      </MapContainer>
-                    </div>
-                    <div style={{ padding: '18px 22px', background: '#ffffff' }}>
-                      {matchedNgosInCity.length > 0 ? (
-                        <p style={{ margin: 0, color: '#0f172a', fontWeight: '600' }}>
-                          Found {matchedNgosInCity.length} nearby {matchedNgosInCity.length === 1 ? 'NGO' : 'NGOs'} in {uploadLocationCityLabel}.
-                        </p>
-                      ) : (
-                        <p style={{ margin: 0, color: '#7c3aed', fontWeight: '600' }}>
-                          No registered NGOs found in {uploadLocationCityLabel || 'this city'}. Please update the location name to match a known city.
-                        </p>
-                      )}
-                    </div>
-                  </div>
-                )}
               </form>
             </div>
           )}
 
-          {activeTab === 'add-menu-item' && (
-            <div className="upload-section" style={{ maxWidth: '700px', background: '#fff', padding: '30px', borderRadius: '15px', border: '1px solid #e2e8f0', boxShadow: '0 4px 6px -1px rgba(0,0,0,0.1)' }}>
-              <h3 style={{ marginTop: 0, color: '#1e3a8a', fontSize: '24px', fontWeight: '800' }}>🍽️ Add Premium Menu Item</h3>
-              <p style={{ color: '#64748b', marginBottom: '25px' }}>These items will be visible to users in the User Dashboard for event booking.</p>
-
-              <form onSubmit={handleMenuSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-                <div style={{ border: '2px dashed #cbd5e1', padding: '30px', textAlign: 'center', borderRadius: '15px', background: '#f8fafc', transition: 'all 0.3s ease' }}>
-                  <input type="file" accept="image/*,.jpg,.jpeg,.jfif,.jifi,.pjpeg,.pjp,.png,.webp,.gif,.bmp,.dib,.tif,.tiff,.avif,.ico,.heic,.heif" onChange={handleImageChange} style={{ marginBottom: '15px' }} />
-                  {selectedImage && (
-                    <div style={{ position: 'relative', width: '220px', margin: '0 auto' }}>
-                      <img src={selectedImage} alt="Preview" style={{ width: '100%', borderRadius: '12px', boxShadow: '0 10px 15px -3px rgba(0,0,0,0.1)' }} />
-                      <button type="button" onClick={() => setSelectedImage(null)} style={{ position: 'absolute', top: '-10px', right: '-10px', background: '#ef4444', color: '#fff', border: 'none', borderRadius: '50%', width: '25px', height: '25px', cursor: 'pointer' }}>×</button>
-                    </div>
-                  )}
-                  {!selectedImage && <p style={{ color: '#94a3b8', fontSize: '14px' }}>Upload a high-quality dish picture</p>}
-                </div>
-
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '20px' }}>
-                  <div className="form-group">
-                    <label style={{ fontSize: '13px', fontWeight: '700', color: '#475569', marginBottom: '8px', display: 'block' }}>Dish Name</label>
-                    <input type="text" placeholder="e.g. Butter Chicken" value={newMenuItem.name} onChange={e => setNewMenuItem({ ...newMenuItem, name: e.target.value })} required style={{ width: '100%', padding: '12px', borderRadius: '10px', border: '1px solid #cbd5e1' }} />
-                  </div>
-                  <div className="form-group">
-                    <label style={{ fontSize: '13px', fontWeight: '700', color: '#475569', marginBottom: '8px', display: 'block' }}>Price per Plate (₹)</label>
-                    <input type="number" placeholder="e.g. 350" value={newMenuItem.price} onChange={e => setNewMenuItem({ ...newMenuItem, price: e.target.value })} required style={{ width: '100%', padding: '12px', borderRadius: '10px', border: '1px solid #cbd5e1' }} />
-                  </div>
-                </div>
-
-                <div className="form-group">
-                  <label style={{ fontSize: '13px', fontWeight: '700', color: '#475569', marginBottom: '8px', display: 'block' }}>Category</label>
-                  <select value={newMenuItem.category} onChange={e => setNewMenuItem({ ...newMenuItem, category: e.target.value })} style={{ width: '100%', padding: '12px', borderRadius: '10px', border: '1px solid #cbd5e1', background: '#fff' }}>
-                    <option value="Veg">Veg</option>
-                    <option value="Non-Veg">Non-Veg</option>
-                    <option value="Dessert">Dessert</option>
-                  </select>
-                </div>
-
-                <div className="form-group">
-                  <label style={{ fontSize: '13px', fontWeight: '700', color: '#475569', marginBottom: '8px', display: 'block' }}>Brief Description</label>
-                  <textarea rows="3" placeholder="Describe the ingredients or flavor profile..." value={newMenuItem.description} onChange={e => setNewMenuItem({ ...newMenuItem, description: e.target.value })} style={{ width: '100%', padding: '12px', borderRadius: '10px', border: '1px solid #cbd5e1', resize: 'none' }} />
-                </div>
-
-                <button type="submit" style={{ padding: '16px', background: '#1e3a8a', color: 'white', border: 'none', borderRadius: '10px', cursor: 'pointer', fontWeight: '800', fontSize: '16px', boxShadow: '0 4px 6px -1px rgba(30,58,138,0.3)' }}>
-                  🚀 Save to Menu Library
-                </button>
-              </form>
-            </div>
-          )}
-
-          {activeTab === 'stock-check' && (
-            <div className="stock-view" style={{ background: '#fff', padding: '30px', borderRadius: '20px', border: '1px solid #e2e8f0', boxShadow: '0 10px 15px -3px rgba(0,0,0,0.05)' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '30px' }}>
-                <div>
-                  <h3 style={{ color: '#1e3a8a', fontSize: '26px', fontWeight: '800', margin: 0 }}>📦 Caterer Stock Check</h3>
-                  <p style={{ color: '#64748b', margin: '5px 0 0 0' }}>Manage ingredients and inventory requirements</p>
-                </div>
-                <div style={{ display: 'flex', gap: '15px' }}>
-                  <div style={{ background: '#f0fdf4', padding: '10px 15px', borderRadius: '10px', border: '1px solid #bbf7d0', textAlign: 'center' }}>
-                    <p style={{ margin: 0, fontSize: '10px', color: '#166534', fontWeight: '700' }}>PRESENT</p>
-                    <p style={{ margin: 0, fontSize: '18px', color: '#16a34a', fontWeight: '800' }}>{stockCheck.filter(s => s.status === 'Present').length}</p>
-                  </div>
-                  <div style={{ background: '#fef2f2', padding: '10px 15px', borderRadius: '10px', border: '1px solid #fecaca', textAlign: 'center' }}>
-                    <p style={{ margin: 0, fontSize: '10px', color: '#991b1b', fontWeight: '700' }}>NEEDED</p>
-                    <p style={{ margin: 0, fontSize: '18px', color: '#ef4444', fontWeight: '800' }}>{stockCheck.filter(s => s.status === 'Needed').length}</p>
-                  </div>
-                </div>
-              </div>
+          {activeTab === 'stock' && (
+            <div className="upload-section" style={{ background: '#fff', padding: '30px', borderRadius: '15px', border: '1px solid #e2e8f0', boxShadow: '0 4px 6px -1px rgba(0,0,0,0.1)' }}>
+              <h3 style={{ marginTop: 0, color: '#1e3a8a', fontSize: '24px', fontWeight: '800' }}>🛒 Add Ingredients & Groceries</h3>
+              <p style={{ color: '#64748b', marginBottom: '25px' }}>Manage all ingredients and groceries needed for catering and food preparation.</p>
 
               <div style={{ background: '#f1f5f9', padding: '25px', borderRadius: '15px', marginBottom: '30px', border: '1px solid #e2e8f0' }}>
-                <h4 style={{ marginTop: 0, color: '#1e293b', fontSize: '16px', fontWeight: '700' }}>Add Item to Inventory</h4>
+                <h4 style={{ marginTop: 0, color: '#1e293b', fontSize: '16px', fontWeight: '700' }}>Add New Item to Inventory</h4>
                 <form onSubmit={handleStockSubmit} style={{ display: 'flex', gap: '15px', flexWrap: 'wrap' }}>
-                  <input type="text" placeholder="Ingredient Name" value={newStockItem.item} onChange={e => setNewStockItem({ ...newStockItem, item: e.target.value })} style={{ flex: 2, padding: '12px', borderRadius: '10px', border: '1px solid #cbd5e1' }} />
-                  <input type="text" placeholder="Qty (kg/L)" value={newStockItem.qty} onChange={e => setNewStockItem({ ...newStockItem, qty: e.target.value })} style={{ flex: 1, padding: '12px', borderRadius: '10px', border: '1px solid #cbd5e1' }} />
+                  <input type="text" placeholder="Ingredient/Grocery Name (e.g. Rice, Oil, Spices)" value={newStockItem.item} onChange={e => setNewStockItem({ ...newStockItem, item: e.target.value })} required style={{ flex: 2, padding: '12px', borderRadius: '10px', border: '1px solid #cbd5e1' }} />
+                  <input type="text" placeholder="Quantity (kg/L/pieces)" value={newStockItem.qty} onChange={e => setNewStockItem({ ...newStockItem, qty: e.target.value })} required style={{ flex: 1, padding: '12px', borderRadius: '10px', border: '1px solid #cbd5e1' }} />
                   <select value={newStockItem.status} onChange={e => setNewStockItem({ ...newStockItem, status: e.target.value })} style={{ flex: 1, padding: '12px', borderRadius: '10px', border: '1px solid #cbd5e1', background: '#fff' }}>
                     <option value="Present">Present</option>
                     <option value="Needed">Needed</option>
                   </select>
-                  <button type="submit" style={{ padding: '12px 25px', background: '#1e3a8a', color: '#fff', border: 'none', borderRadius: '10px', fontWeight: '700', cursor: 'pointer' }}>Add Item</button>
+                  <button type="submit" style={{ padding: '12px 25px', background: '#1e3a8a', color: '#fff', border: 'none', borderRadius: '10px', fontWeight: '700', cursor: 'pointer' }}>+ Add Item</button>
                 </form>
               </div>
 
-              <div className="stock-list" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(250px, 1fr))', gap: '15px' }}>
-                {stockCheck.map(item => (
-                  <div key={item.id} style={{ background: '#fff', border: '1px solid #e2e8f0', borderRadius: '15px', padding: '18px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', boxShadow: '0 2px 4px rgba(0,0,0,0.02)' }}>
+              <div style={{ display: 'flex', gap: '15px', marginBottom: '30px' }}>
+                <div style={{ background: '#f0fdf4', padding: '15px 20px', borderRadius: '10px', border: '1px solid #bbf7d0', flex: 1, textAlign: 'center' }}>
+                  <p style={{ margin: 0, fontSize: '11px', color: '#166534', fontWeight: '700' }}>✅ IN STOCK</p>
+                  <p style={{ margin: '8px 0 0 0', fontSize: '24px', color: '#16a34a', fontWeight: '800' }}>{stockCheck.filter(s => s.status === 'Present').length}</p>
+                </div>
+                <div style={{ background: '#fef2f2', padding: '15px 20px', borderRadius: '10px', border: '1px solid #fecaca', flex: 1, textAlign: 'center' }}>
+                  <p style={{ margin: 0, fontSize: '11px', color: '#991b1b', fontWeight: '700' }}>🔴 TO BE ORDERED</p>
+                  <p style={{ margin: '8px 0 0 0', fontSize: '24px', color: '#ef4444', fontWeight: '800' }}>{stockCheck.filter(s => s.status === 'Needed').length}</p>
+                </div>
+              </div>
+
+              <div className="stock-list" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: '15px' }}>
+                {stockCheck.length > 0 ? stockCheck.map(item => (
+                  <div key={item.id} style={{ background: '#fff', border: '2px solid #e2e8f0', borderRadius: '12px', padding: '20px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', boxShadow: '0 2px 4px rgba(0,0,0,0.02)' }}>
                     <div>
-                      <h4 style={{ margin: 0, color: '#0f172a', fontSize: '16px' }}>{item.item}</h4>
-                      <p style={{ margin: '4px 0 0 0', fontSize: '13px', color: '#64748b' }}>Qty: {item.qty || 'N/A'}</p>
+                      <h4 style={{ margin: 0, color: '#0f172a', fontSize: '16px', fontWeight: '700' }}>{item.item}</h4>
+                      <p style={{ margin: '6px 0 0 0', fontSize: '13px', color: '#64748b', fontWeight: '500' }}>Qty: {item.qty}</p>
                     </div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
                       <button
                         onClick={() => toggleStockStatus(item.id)}
                         style={{
@@ -1269,20 +1142,21 @@ const AdminDashboard = () => {
                           borderRadius: '8px',
                           border: 'none',
                           fontSize: '11px',
-                          fontWeight: '800',
+                          fontWeight: '700',
                           cursor: 'pointer',
                           background: item.status === 'Present' ? '#dcfce7' : '#fecaca',
                           color: item.status === 'Present' ? '#166534' : '#991b1b'
                         }}
                       >
-                        {item.status.toUpperCase()}
+                        {item.status}
                       </button>
-                      <button onClick={() => setStockCheck(stockCheck.filter(s => s.id !== item.id))} style={{ color: '#94a3b8', background: 'none', border: 'none', cursor: 'pointer', fontSize: '18px' }}>×</button>
+                      <button onClick={() => setStockCheck(stockCheck.filter(s => s.id !== item.id))} style={{ color: '#94a3b8', background: 'none', border: 'none', cursor: 'pointer', fontSize: '20px', padding: 0 }}>×</button>
                     </div>
                   </div>
-                ))}
+                )) : (
+                  <p style={{ color: '#94a3b8', textAlign: 'center', gridColumn: '1 / -1', padding: '40px' }}>No items added yet. Start by adding ingredients and groceries needed for catering.</p>
+                )}
               </div>
-              {stockCheck.length === 0 && <p style={{ textAlign: 'center', padding: '40px', color: '#94a3b8' }}>No items in stock check.</p>}
             </div>
           )}
 
@@ -1663,7 +1537,7 @@ const AdminDashboard = () => {
 
           {activeTab === 'bookings' && (
             <div className="bookings-view" style={{ background: '#fff', padding: '30px', borderRadius: '20px', border: '1px solid #e2e8f0', boxShadow: '0 10px 15px -3px rgba(0,0,0,0.05)' }}>
-              <h3 style={{ color: '#1e3a8a', fontSize: '26px', fontWeight: '800', marginBottom: '25px' }}>👑 OWNER</h3>
+              <h3 style={{ color: '#1e3a8a', fontSize: '26px', fontWeight: '800', marginBottom: '25px' }}>👑 USER</h3>
 
               <div className="user-orders-list" style={{ display: 'grid', gap: '20px' }}>
                 {userOrders.length > 0 ? userOrders.map(order => (

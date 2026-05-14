@@ -81,6 +81,42 @@ def login():
     return jsonify({"error": "Invalid email or password"}), 401
 
 
+# ------------------ PASSWORD RESET ------------------
+@auth_bp.route('/reset-password', methods=['POST'])
+def reset_password():
+    """
+    Resets a user's password by email.
+    Expects JSON: { "email": "...", "password": "..." }
+    """
+    data = request.json
+    if not data:
+        return jsonify({"error": "No data provided"}), 400
+
+    email = data.get('email', '').strip().lower()
+    password = data.get('password')
+
+    if not email or not password:
+        return jsonify({"error": "Missing email or password"}), 400
+
+    if len(password) < 6:
+        return jsonify({"error": "Password must be at least 6 characters"}), 400
+
+    user = User.query.filter_by(email=email).first()
+    if not user:
+        return jsonify({"error": "No account found with this email"}), 404
+
+    try:
+        if hasattr(user, 'set_password'):
+            user.set_password(password)
+        else:
+            user.password = password
+        db.session.commit()
+        return jsonify({"message": "Password reset successfully. You can now sign in with your new password."}), 200
+    except Exception as e:
+        db.session.rollback()
+        return jsonify({"error": "Database error occurred", "details": str(e)}), 500
+
+
 # ------------------ USER LOGOUT ------------------
 @auth_bp.route('/logout', methods=['POST'])
 def logout():

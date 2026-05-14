@@ -55,6 +55,7 @@ const LoginSignupPage = () => {
     } else {
       if (!formData.email) newErrors.email = 'Email is required';
       if (!formData.password) newErrors.password = 'Password is required';
+      if (!formData.role) newErrors.role = 'Role is required';
     }
     setErrors(newErrors);
     return Object.keys(newErrors).length === 0;
@@ -78,9 +79,9 @@ const LoginSignupPage = () => {
     if (!validateForm()) return;
     try {
       const userData = await login({
-        email: formData.email,
+        email: formData.email.trim().toLowerCase(),
         password: formData.password,
-        role: formData.role
+        role: formData.role,
       });
       // Always redirect based on what the server says your role is
       redirectUser(userData.role);
@@ -96,7 +97,7 @@ const LoginSignupPage = () => {
     try {
       const userData = await signup({
         name: formData.name,
-        email: formData.email,
+        email: formData.email.trim().toLowerCase(),
         phone: formData.phone,
         password: formData.password,
         role: formData.role,
@@ -221,11 +222,12 @@ const LoginSignupPage = () => {
 
             <div className="form-group">
               <label>Select Role</label>
-              <select name="role" value={formData.role} onChange={handleInputChange}>
+              <select name="role" value={formData.role} onChange={handleInputChange} required>
                 <option value="user">User</option>
                 <option value="ngo">NGO</option>
                 <option value="admin">Admin</option>
               </select>
+              {errors.role && <span className="error">{errors.role}</span>}
             </div>
 
             <button type="submit" className="button button-primary button-block">

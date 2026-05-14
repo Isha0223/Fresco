@@ -2,6 +2,21 @@ import React, { createContext, useState, useContext, useEffect } from 'react';
 
 const AuthContext = createContext();
 
+const parseApiResponse = async (response, fallbackMessage) => {
+  const contentType = response.headers.get('content-type') || '';
+
+  if (contentType.includes('application/json')) {
+    return response.json();
+  }
+
+  const text = await response.text();
+  if (!response.ok) {
+    throw new Error(`${fallbackMessage} (${response.status} ${response.statusText})`);
+  }
+
+  return { message: text || fallbackMessage };
+};
+
 export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
   const [isAuthenticated, setIsAuthenticated] = useState(false);
@@ -25,10 +40,10 @@ export const AuthProvider = ({ children }) => {
         body: JSON.stringify(credentials)
       });
       
-      const data = await response.json();
+      const data = await parseApiResponse(response, 'Login failed');
       
       if (!response.ok) {
-        throw new Error(data.message || 'Login failed');
+        throw new Error(data.error || data.message || 'Login failed');
       }
 
       const userData = data.user;
@@ -50,10 +65,10 @@ export const AuthProvider = ({ children }) => {
         body: JSON.stringify(formData)
       });
       
-      const data = await response.json();
+      const data = await parseApiResponse(response, 'Registration failed');
       
       if (!response.ok) {
-        throw new Error(data.message || 'Registration failed');
+        throw new Error(data.error || data.message || 'Registration failed');
       }
 
       const userData = data.user;
@@ -63,6 +78,26 @@ export const AuthProvider = ({ children }) => {
       return userData;
     } catch (error) {
       console.error("AuthContext Signup Error:", error);
+      throw error;
+    }
+  };
+
+  const resetPassword = async ({ email, newPassword }) => {
+    try {
+      const response = await fetch('/api/auth/reset-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, password: newPassword })
+      });
+
+      const data = await parseApiResponse(response, 'Password reset failed');
+      if (!response.ok) {
+        throw new Error(data.error || data.message || 'Password reset failed');
+      }
+
+      return data;
+    } catch (error) {
+      console.error("AuthContext Reset Password Error:", error);
       throw error;
     }
   };
@@ -79,6 +114,7 @@ export const AuthProvider = ({ children }) => {
     loading,
     login,
     signup,
+    resetPassword,
     logout,
   };
 
