@@ -227,101 +227,145 @@ const UserDashboard = () => {
 
     setTimeout(() => {
       let aiResponse = "";
-      const nums = userMsg.match(/\d+/g);
-      const guestCount = nums ? parseInt(nums[0]) : (Number(bookingForm.guests) || 10);
       
+      // Parse numbers from input
+      const nums = userMsg.match(/\d+/g) ? userMsg.match(/\d+/g).map(Number) : [];
+      
+      // Attempt to identify guest count and budget
+      // Usually, smaller number = guests, larger number = budget
+      let guestCount = Number(bookingForm.guests) || 10;
+      let budgetVal = null;
+      let itemCount = 5; // Default to 5 items if budget/suggest is asked
+      
+      if (nums.length > 0) {
+        const sortedNums = [...nums].sort((a,b) => b - a);
+        if (sortedNums.length === 1) {
+          if (sortedNums[0] > 1000) budgetVal = sortedNums[0];
+          else if (userMsg.includes('item') || userMsg.includes('dish')) itemCount = sortedNums[0];
+          else guestCount = sortedNums[0];
+        } else if (sortedNums.length >= 2) {
+          budgetVal = sortedNums[0]; // Largest is likely budget
+          guestCount = sortedNums[1]; // Next is likely guests
+          if (sortedNums.length >= 3) {
+             itemCount = sortedNums[2]; // If 3 numbers, smallest might be items
+          }
+        }
+      }
+
+      // Check if user is asking for 5 items specifically
+      if (userMsg.includes('5 item') || userMsg.includes('5 dish')) itemCount = 5;
+
       const isVeg = userMsg.includes('veg') && !userMsg.includes('non');
       const isNonVeg = userMsg.includes('non');
-      const isBudget = userMsg.includes('budget') || userMsg.includes('cheap') || userMsg.includes('friendly');
-      const budgetVal = isBudget && nums ? Math.max(...nums.map(n => parseInt(n))) : null;
-
-      // 1. Specific Dish Search & Price Lookup
-      const mentionedDish = DISH_LIBRARY.find(d => userMsg.includes(d.name.toLowerCase()));
-      if (mentionedDish && (userMsg.includes('price') || userMsg.includes('cost') || userMsg.includes('rate'))) {
-        aiResponse = `The price for **${mentionedDish.name}** is **₹${mentionedDish.price}/plate** as listed in our menu. For ${guestCount} guests, it would cost ₹${(mentionedDish.price * guestCount * (1 + TAX_RATE + SERVICE_CHARGE_RATE)).toFixed(0)} total.`;
-        setChatMessages(prev => [...prev, { role: 'ai', text: aiResponse }]);
-        return;
-      }
+      const isBudget = userMsg.includes('budget') || budgetVal !== null;
 
       // Helper for calculation
       const calculateTotal = (price) => {
         const base = price * guestCount;
-        return base * (1 + TAX_RATE + SERVICE_CHARGE_RATE);
+        return base + (base * TAX_RATE) + (base * SERVICE_CHARGE_RATE);
       };
 
-      // 2. Advanced Budget Logic (Add/Delete)
-      if (isBudget && budgetVal && budgetVal > 1000) {
-        const currentTotal = selectedMenus.reduce((sum, m) => sum + m.price, 0) * guestCount * (1 + TAX_RATE + SERVICE_CHARGE_RATE);
-        
-        if (currentTotal > budgetVal) {
-          const sortedByPrice = [...selectedMenus].sort((a,b) => b.price - a.price);
-          let toDelete = [];
-          let tempTotal = currentTotal;
-          for (let item of sortedByPrice) {
-            const itemCost = item.price * guestCount * (1 + TAX_RATE + SERVICE_CHARGE_RATE);
-            toDelete.push(item.name);
-            tempTotal -= itemCost;
-            if (tempTotal <= budgetVal) break;
-          }
-          aiResponse = `⚠️ Your current selection (₹${currentTotal.toFixed(0)}) is over your budget of ₹${budgetVal}.\n\n❌ **Suggestions to Delete:** ${toDelete.join(", ")}.\n\n`;
-        } else {
-          aiResponse = `✅ Your selection (₹${currentTotal.toFixed(0)}) is within your budget!\n\n`;
-        }
-
-        const maxPerPlate = (budgetVal / guestCount) / (1 + TAX_RATE + SERVICE_CHARGE_RATE);
-        const affordable = DISH_LIBRARY.filter(d => d.price <= maxPerPlate && !selectedMenus.some(s => s.id === d.id))
-          .sort((a,b) => b.price - a.price).slice(0, 2);
-
-        if (affordable.length > 0) {
-          aiResponse += `➕ **Suggestions to Add (within budget):**\n\n`;
-          affordable.forEach(item => {
-            const total = calculateTotal(item.price);
-            aiResponse += `🍽️ **${item.name}**\n`;
-            aiResponse += `   • Price: ₹${item.price}/plate\n`;
-            aiResponse += `   • Total Cost: ₹${total.toFixed(0)}\n\n`;
-          });
+      // 1. Specific Dish Search & Price Lookup
+      const mentionedDishes = DISH_LIBRARY.filter(d => userMsg.includes(d.name.toLowerCase()));
+      if (mentionedDishes.length > 0 && !isBudget) {
+        aiResponse = `Here is the pricing for the requested items for **${guestCount} guests**:\n\n`;
+        let grandTotal = 0;
+        mentionedDishes.forEach(d => {
+          const totalCost = calculateTotal(d.price);
+          grandTotal += totalCost;
+          aiResponse += `🍽️ **${d.name}**\n`;
+          aiResponse += `   • Base Price: ₹${d.price} / plate\n`;
+          aiResponse += `   • Total Cost (incl. 15% taxes): **₹${totalCost.toFixed(2)}**\n\n`;
+        });
+        if (mentionedDishes.length > 1) {
+          aiResponse += `**Grand Total Bill:** ₹${grandTotal.toFixed(2)}`;
         }
         setChatMessages(prev => [...prev, { role: 'ai', text: aiResponse }]);
         return;
       }
 
-      // 3. Category Recommendations
-      if (isVeg || isNonVeg) {
-        const pref = isNonVeg ? 'Non-Veg' : 'Veg';
-        const recommendations = DISH_LIBRARY.filter(m => m.category === pref).slice(0, 3);
+      // 2. Budget and Item Suggestion Logic
+      if (isBudget && budgetVal) {
+        const maxPerPlate = (budgetVal / guestCount) / (1 + TAX_RATE + SERVICE_CHARGE_RATE);
+        
+        // Find best combination of items within budget
+        let availableDishes = [...DISH_LIBRARY];
+        if (isVeg) availableDishes = availableDishes.filter(d => d.category === 'Veg' || d.category === 'Dessert');
+        if (isNonVeg) availableDishes = availableDishes.filter(d => d.category === 'Non-Veg' || d.category === 'Dessert');
+        
+        // Sort from cheapest to most expensive to maximize items
+        availableDishes.sort((a,b) => a.price - b.price);
+        
+        let suggestedMenu = [];
+        let currentPerPlateSum = 0;
+        
+        // Try to pick exactly `itemCount` items
+        for (let item of availableDishes) {
+          if (suggestedMenu.length < itemCount && (currentPerPlateSum + item.price) <= maxPerPlate) {
+            suggestedMenu.push(item);
+            currentPerPlateSum += item.price;
+          }
+        }
+        
+        if (suggestedMenu.length === 0) {
+          aiResponse = `⚠️ Your budget of ₹${budgetVal} for ${guestCount} guests is too low (approx. ₹${maxPerPlate.toFixed(0)}/plate available). Please increase your budget.`;
+        } else {
+          aiResponse = `✅ **Suggested Menu within Budget (₹${budgetVal} for ${guestCount} guests):**\n\n`;
+          let totalBill = 0;
+          
+          suggestedMenu.forEach(item => {
+            const itemTotal = calculateTotal(item.price);
+            totalBill += itemTotal;
+            aiResponse += `🍽️ **${item.name}**\n`;
+            aiResponse += `   • ₹${item.price}/plate -> Total: ₹${itemTotal.toFixed(2)}\n\n`;
+          });
+          
+          aiResponse += `🧾 **Total Estimated Bill:** ₹${totalBill.toFixed(2)}\n`;
+          aiResponse += `*(Includes 5% Tax and 10% Service Charge)*`;
+        }
+        
+        setChatMessages(prev => [...prev, { role: 'ai', text: aiResponse }]);
+        return;
+      }
+
+      // 3. Category Recommendations (No budget specified)
+      if (isVeg || isNonVeg || userMsg.includes('suggest') || userMsg.includes('menu')) {
+        const pref = isNonVeg ? 'Non-Veg' : isVeg ? 'Veg' : 'Mixed';
+        let recommendations = [...DISH_LIBRARY];
+        if (isVeg) recommendations = recommendations.filter(m => m.category === 'Veg');
+        if (isNonVeg) recommendations = recommendations.filter(m => m.category === 'Non-Veg');
+        
+        // Pick top items
+        recommendations = recommendations.slice(0, itemCount);
         
         aiResponse = `🌟 **Recommended ${pref} Menu for ${guestCount} Guests:**\n\n`;
+        let totalBill = 0;
+        
         recommendations.forEach(item => {
-          const total = calculateTotal(item.price);
+          const itemTotal = calculateTotal(item.price);
+          totalBill += itemTotal;
           aiResponse += `🍽️ **${item.name}**\n`;
-          aiResponse += `   • Rate: ₹${item.price}/plate\n`;
-          aiResponse += `   • **Total Estimated Cost: ₹${total.toFixed(0)}**\n\n`;
+          aiResponse += `   • ₹${item.price}/plate -> Total: ₹${itemTotal.toFixed(2)}\n\n`;
         });
-        aiResponse += `*(Note: Total includes ${TAX_RATE*100}% Tax & ${SERVICE_CHARGE_RATE*100}% Service Charge)*`;
+        
+        aiResponse += `🧾 **Total Estimated Bill:** ₹${totalBill.toFixed(2)}\n`;
+        aiResponse += `*(Includes 5% Tax and 10% Service Charge)*`;
+        
+        setChatMessages(prev => [...prev, { role: 'ai', text: aiResponse }]);
+        return;
       }
-      else if (nums && nums.length > 0 && !isBudget) {
-         const avgPrice = selectedMenus.length > 0 ? selectedMenus.reduce((sum, m) => sum + m.price, 0) : 350;
-         const total = calculateTotal(avgPrice);
-         aiResponse = `For **${guestCount} people**, the estimated total cost would be approximately **₹${total.toFixed(0)}** (based on ₹${avgPrice}/plate including taxes).`;
-      }
-      else if (userMsg.includes('clear')) {
+      
+      if (userMsg.includes('clear')) {
         setChatMessages([{ role: 'ai', text: "Chat history cleared. How can I help you today?" }]);
         return;
       }
-      else {
-        aiResponse = "I can help you plan your event! Try asking: \n\n" +
-                     "• **'What is the price of Rasgulla?'**\n" +
-                     "• **'Budget for 50 guests is 20000'**\n" +
-                     "• **'Suggest some Veg food'**\n" +
-                     "• **'Birthday for 50 guests'**";
-      }
 
-      // If the response contains suggestions (mocking the suggested dishes logic)
-      if (userMsg.includes('suggest') || userMsg.includes('menu') || userMsg.includes('food')) {
-        const sampleDishes = DISH_LIBRARY.slice(0, 4);
-        aiResponse = "Here are some popular food options for you:\n\n" + 
-                     sampleDishes.map(d => `✅ **${d.name}** - ₹${d.price}/plate\n_${d.description}_`).join('\n\n');
-      }
+      // Fallback
+      aiResponse = "I can help you plan your event! Try asking: \n\n" +
+                   "• **'What is the price of Rasgulla?'**\n" +
+                   "• **'Suggest 5 veg items for 50 guests in 20000 budget'**\n" +
+                   "• **'Budget 15000 for 30 people'**\n" +
+                   "• **'Menu for 100 guests'**";
 
       setChatMessages(prev => [...prev, { role: 'ai', text: aiResponse }]);
     }, 600);
@@ -415,7 +459,7 @@ const UserDashboard = () => {
 
     const newFeedback = {
       id: Date.now(),
-      user: user?.name || 'Priya Bingeker',
+      user: bookingForm.customer || user?.name || 'Priya Bingeker',
       email: user?.email || 'priya@example.com',
       rating: feedbackRating,
       comment: feedbackText,

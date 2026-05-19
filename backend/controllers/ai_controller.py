@@ -326,77 +326,68 @@ def _is_likely_food_image(image_content, filename_hint=""):
     except Exception:
         return False, "The uploaded file is not a valid image."
 
-    # Convert to OpenCV / numpy representation for advanced computer vision checks
-    import numpy as np
-    import cv2
+    # STRICT AI CLASSIFICATION USING TENSORFLOW MOBILENETV2
+    try:
+        from tensorflow.keras.applications.mobilenet_v2 import MobileNetV2, preprocess_input, decode_predictions
+        from tensorflow.keras.preprocessing import image as keras_image
+        import numpy as np
 
-    img_np = np.array(image)
-    h, w, c = img_np.shape
-    total_pixels = h * w
+        global mobilenet_model
+        if 'mobilenet_model' not in globals():
+            mobilenet_model = MobileNetV2(weights='imagenet')
 
-    # 1. Convert to HSV for saturation and brightness metrics
-    img_cv = cv2.cvtColor(img_np, cv2.COLOR_RGB2BGR)
-    hsv = cv2.cvtColor(img_cv, cv2.COLOR_BGR2HSV)
-    h_channel, s_channel, v_channel = hsv[:,:,0], hsv[:,:,1], hsv[:,:,2]
+        img_resized = image.resize((224, 224))
+        x = keras_image.img_to_array(img_resized)
+        x = np.expand_dims(x, axis=0)
+        x = preprocess_input(x)
 
-    mean_sat = np.mean(s_channel)
-    mean_val = np.mean(v_channel)
+        preds = mobilenet_model.predict(x)
+        results = decode_predictions(preds, top=5)[0]
 
-    # Color/saturation metric check removed as AI scanner now strictly handles food vs non-food based on vision.
+        food_keywords = [
+            'food', 'fruit', 'vegetable', 'dish', 'meal', 'meat', 'bread', 'pizza', 
+            'burger', 'soup', 'salad', 'cake', 'dessert', 'apple', 'banana', 'orange', 
+            'strawberry', 'noodle', 'pasta', 'bakery', 'restaurant', 'plate', 'bowl', 
+            'cup', 'hotdog', 'sandwich', 'broccoli', 'carrot', 'hot_dog', 'ice_cream',
+            'guacamole', 'burrito', 'potpie', 'consomme', 'espresso', 'bagel', 'pretzel',
+            'cheeseburger', 'hotdog', 'mashed_potato', 'head_cabbage', 'artichoke', 'bell_pepper',
+            'mushroom', 'Granny_Smith', 'strawberry', 'lemon', 'fig', 'pineapple', 'banana',
+            'jackfruit', 'custard_apple', 'pomegranate', 'meat_loaf', 'dough', 'French_loaf',
+            'bagel', 'pretzel', 'pizza', 'hotdog', 'hamburger', 'cheeseburger', 'potpie',
+            'plate', 'bowl', 'cup', 'dining_table', 'restaurant', 'tray', 'menu', 'grocery_store'
+        ]
 
+        is_food_ai = False
+        is_hard_deny = False
+        
+        hard_deny_keywords = [
+            'person', 'face', 'human', 'man', 'woman', 'child', 'boy', 'girl',
+            'paper', 'envelope', 'document', 'laptop', 'monitor', 'keyboard', 'mouse',
+            'desk', 'chair', 'car', 'truck', 'bike', 'motorcycle', 'dog', 'cat', 'bird',
+            'animal', 'building', 'house', 'street', 'tree', 'flower', 'sky', 'water',
+            'notebook', 'pen', 'pencil', 'eraser', 'ruler', 'scissors', 'stapler', 'book',
+            'receipt', 'invoice', 'card', 'id', 'passport', 'phone', 'cellphone', 'tablet',
+            'screen', 'display', 'television', 'tv', 'watch', 'clock', 'glasses', 'shoe',
+            'shirt', 'pants', 'dress', 'hat', 'bag', 'backpack', 'purse', 'wallet'
+        ]
 
-    # Old heuristic text and stationery checks removed since OpenAI Vision will handle this.
+        for _, label, prob in results:
+            lower_label = label.lower()
+            if any(kw in lower_label for kw in food_keywords) and prob > 0.03:
+                is_food_ai = True
+                break
+            if any(kw in lower_label for kw in hard_deny_keywords) and prob > 0.15:
+                is_hard_deny = True
 
+        if is_hard_deny and not is_food_ai:
+            return False, "invalid image"
 
-    # 5. Color complexity check using thumbnail
-    img_thumb = image.resize((100, 100))
-    thumb_pixels = list(img_thumb.getdata())
-    thumb_total = len(thumb_pixels)
+        if not is_food_ai:
+            return False, "invalid image"
 
-    unique_colors = len(set(thumb_pixels))
+    except Exception as e:
+        print(f"[WARNING] Local AI classification failed: {e}")
 
-    from collections import Counter
-    color_counts = Counter(thumb_pixels)
-    most_common_color, most_common_count = color_counts.most_common(1)[0]
-    most_common_ratio = most_common_count / thumb_total
-
-    if most_common_ratio > 0.35:
-        return False, "This image looks like a digital icon, loading spinner, or logo. Please upload a real photograph of food."
-
-    if unique_colors < 350:
-        return False, "This image lacks the color variation and texture complexity of a real food photograph."
-
-    if FOOD_FILENAME_HINT_PATTERN.search(filename_hint):
-        return True, None
-
-    pixels = list(image.getdata())
-    total = max(len(pixels), 1)
-    bright_white_pixels = 0
-    low_saturation_pixels = 0
-    colored_pixels = 0
-
-    for r, g, b in pixels:
-        max_c = max(r, g, b)
-        min_c = min(r, g, b)
-        saturation = max_c - min_c
-
-        if r > 230 and g > 230 and b > 230:
-            bright_white_pixels += 1
-        if saturation < 28:
-            low_saturation_pixels += 1
-        if saturation >= 40 and max_c > 80:
-            colored_pixels += 1
-
-    white_ratio = bright_white_pixels / total
-    low_saturation_ratio = low_saturation_pixels / total
-    color_ratio = colored_pixels / total
-
-    if white_ratio > 0.72 and low_saturation_ratio > 0.68:
-        return False, "The image looks like a bright paper/document scan rather than food."
-    if color_ratio < 0.08 and low_saturation_ratio > 0.70:
-        return False, "The image lacks the color variation expected in food photography."
-    if low_saturation_ratio > 0.80 and white_ratio > 0.55:
-        return False, "The uploaded image is too flat and pale, likely not a food item."
 
     return True, None
 
@@ -418,6 +409,25 @@ def analyze_food_image_info():
         "supported_formats": sorted(list(SUPPORTED_FOOD_IMAGE_EXTENSIONS)),
         "instructions": "POST JSON { image: '<data_url>', fileName: '<filename>', foodName: '<optional food name>' }",
     })
+
+
+@ai_bp.route('/validate-food', methods=['POST'])
+def validate_food_image():
+    if request.is_json:
+        data = request.get_json()
+        image_base64 = data.get('image')
+        filename_hint = data.get('fileName', '')
+        
+        if image_base64 and ',' in image_base64:
+            try:
+                image_content, _ = _decode_data_url(image_base64)
+                food_ok, food_reason = _is_likely_food_image(image_content, filename_hint)
+                if not food_ok:
+                    return jsonify({'error': food_reason}), 422
+                return jsonify({'status': 'ok'})
+            except Exception as e:
+                return jsonify({'error': 'invalid image'}), 422
+    return jsonify({'error': 'Invalid request format.'}), 400
 
 
 # New food image analysis endpoint
@@ -486,11 +496,11 @@ def analyze_food_image():
         if openai_result and isinstance(openai_result, dict):
             is_food = openai_result.get('isFood')
             if is_food is False or str(is_food).strip().lower() == 'false':
-                return jsonify({'error': 'The uploaded image is not a food or drink item.'}), 422
+                return jsonify({'error': 'invalid image'}), 422
             
             description = openai_result.get('description', '').lower()
             if 'non-food' in description or 'not a food' in description or 'not food' in description:
-                return jsonify({'error': 'The uploaded image is not a food or drink item.'}), 422
+                return jsonify({'error': 'invalid image'}), 422
 
     # ------------------ VISUAL STATUS DETECTION ------------------
     # Create a hash of the image content to ensure SAME image = SAME saved signature.

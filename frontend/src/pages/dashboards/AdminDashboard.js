@@ -312,8 +312,7 @@ const AdminDashboard = () => {
     setDonationList(donations);
     const lightweightDonations = donations.map((donation) => ({
       ...donation,
-      image: undefined,
-      foodImage: undefined
+      image: undefined
     }));
     localStorage.setItem("admin_donation_list", JSON.stringify(lightweightDonations));
   };
@@ -390,8 +389,32 @@ const AdminDashboard = () => {
         }
 
         const storageImage = await compressImageForStorage(file, imageDataUrl);
-        setSelectedImage(storageImage);
-        setImageBase64(storageImage);
+        
+        try {
+          const response = await fetch('/api/ai/validate-food', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ image: storageImage, fileName: file.name })
+          });
+          
+          if (!response.ok) {
+            const errText = await response.text();
+            let errMsg = 'invalid image';
+            try {
+              const errJson = JSON.parse(errText);
+              if (errJson.error) errMsg = errJson.error;
+            } catch(e){}
+            alert(errMsg);
+            if (fileInputRef.current) fileInputRef.current.value = "";
+            return;
+          }
+          
+          setSelectedImage(storageImage);
+          setImageBase64(storageImage);
+        } catch(e) {
+          alert("invalid image");
+          if (fileInputRef.current) fileInputRef.current.value = "";
+        }
       } else {
         alert("Failed to process image. Please try again.");
       }
@@ -485,7 +508,7 @@ const AdminDashboard = () => {
       }
     } catch (error) {
       console.error("Analysis failed:", error);
-      alert("Failed to analyze image");
+      alert(error.message || "Failed to analyze image");
     } finally {
       analysisInFlightRef.current = false;
       setIsAnalyzing(false);
@@ -507,10 +530,7 @@ const AdminDashboard = () => {
       return;
     }
 
-    if (newDonation.aiStatus === "Bad") {
-      alert("Rotten or bad food cannot be submitted for donation.");
-      return;
-    }
+
 
     const locationCoords = getCoordsForLocation(`${newDonation.location} ${newDonation.donorName}`);
     const pickupLocation = newDonation.location.trim();

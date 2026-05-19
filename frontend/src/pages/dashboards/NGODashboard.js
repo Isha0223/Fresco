@@ -259,31 +259,39 @@ const NgoDashboard = () => {
           if (!dresp.ok) {
             return { ...r, directionsError: ddata.error || 'No route' };
           }
-          return { ...r, directions: ddata, travelTime: ddata.duration?.text || (ddata.duration && ddata.duration.text) };
+          const distanceVal = ddata.distance?.value || 999999;
+          return { ...r, directions: ddata, travelTime: ddata.duration?.text || (ddata.duration && ddata.duration.text), distanceValue: distanceVal };
         } catch (e) {
-          return { ...r, directionsError: e.message };
+          return { ...r, directionsError: e.message, distanceValue: 999999 };
         }
       }));
 
+      // Sort by distance and save
+      enriched.sort((a,b) => a.distanceValue - b.distanceValue);
       setNearbyNgos(enriched);
+
+      // If we found real NGOs, fetch route to the nearest one instead of the dummy NGO dashboard profile
+      if (enriched.length > 0 && mapLocation && originParam) {
+         fetchRouteDirections(originParam, `${enriched[0].lat},${enriched[0].lng}`);
+      } else if (mapLocation && originParam) {
+         fetchRouteDirections(originParam, getRouteDestination());
+      }
     } catch (e) {
       console.error('Nearby NGOs error', e);
     } finally {
       setNearbyLoading(false);
     }
-  }, [mapLocation, radiusFilter]);
+  }, [mapLocation, radiusFilter, fetchRouteDirections, getRouteDestination]);
 
   useEffect(() => {
     const origin = mapLocation ? (mapLocation.location || mapLocation.locationName || mapLocation.address || mapLocation.donorName || '') : '';
-    const destination = getRouteDestination();
-    if (mapLocation && origin && destination) {
-      fetchRouteDirections(origin, destination);
+    if (mapLocation && origin) {
       findNearbyNgosForMapLocation();
     } else {
       setRouteDirections(null);
       setRouteError('');
     }
-  }, [mapLocation, getRouteDestination, findNearbyNgosForMapLocation, fetchRouteDirections]);
+  }, [mapLocation, findNearbyNgosForMapLocation]);
 
   // Save NGO profile to localStorage whenever it changes
   useEffect(() => {
@@ -420,10 +428,7 @@ const NgoDashboard = () => {
       return;
     }
 
-    if (inspectingItem.aiStatus === "Bad" || inspectingItem.aiStatus === "Damaged" || inspectingItem.aiStatus === "Rotten") {
-      alert("This food is marked as Bad by AI and cannot be claimed.");
-      return;
-    }
+
 
     const token = Math.random().toString(36).substring(7).toUpperCase();
     const newPickup = {
@@ -531,7 +536,7 @@ const NgoDashboard = () => {
   // --- FIXED FEEDBACK LOGIC ---
   const submitFeedback = () => {
     if (!complaint.trim()) return alert(`Please enter your ${feedbackType.toLowerCase()}`);
-    const submittedBy = user?.name || ngoProfile.name || "Anonymous NGO";
+    const submittedBy = ngoProfile.name || user?.name || "Anonymous NGO";
 
     const newComplaint = {
       id: Date.now(),
@@ -725,10 +730,35 @@ const NgoDashboard = () => {
     }
 
     const reader = new FileReader();
-    reader.onloadend = () => {
-      setScanImage(reader.result);
-      setScanImageName(file.name);
-      setScanResult(null);
+    reader.onloadend = async () => {
+      const imageData = reader.result;
+      
+      try {
+        const response = await fetch('/api/ai/validate-food', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ image: imageData, fileName: file.name })
+        });
+        
+        if (!response.ok) {
+          const errText = await response.text();
+          let errMsg = 'invalid image';
+          try {
+            const errJson = JSON.parse(errText);
+            if (errJson.error) errMsg = errJson.error;
+          } catch(e){}
+          alert(errMsg);
+          if (scanFileInputRef.current) scanFileInputRef.current.value = "";
+          return;
+        }
+        
+        setScanImage(imageData);
+        setScanImageName(file.name);
+        setScanResult(null);
+      } catch (e) {
+        alert("invalid image");
+        if (scanFileInputRef.current) scanFileInputRef.current.value = "";
+      }
     };
     reader.readAsDataURL(file);
   };
@@ -1500,11 +1530,16 @@ const NgoDashboard = () => {
               <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "20px", alignItems: "center", borderBottom: "2px solid #f1f5f9", paddingBottom: "15px" }}>
                 <div>
                   <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                    <span style={{ fontSize: "24px" }}>🛵</span>
-                    <strong style={{ fontSize: "22px", color: "#0f172a" }}>Swiggy Live Delivery Tracker</strong>
+                    <span style={{ fontSize: "24px" }}>🗺️</span>
+                    <strong style={{ fontSize: "22px", color: "#0f172a" }}>Nearby NGOs Tracker</strong>
                   </div>
                   <p style={{ margin: "5px 0 0 0", color: "#64748b", fontSize: "14px" }}>
-                    Caterer: <strong>{mapLocation.donorName || "Unknown Caterer"}</strong> → NGO: <strong>{ngoProfile.name}</strong>
+                    Food Source: <strong>{mapLocation.donorName || "Unknown Caterer"}</strong> 
+                    {(nearbyNgos && nearbyNgos.length > 0) && (
+                      <span style={{ color: "#16a34a", fontWeight: "bold", marginLeft: "10px" }}>
+                        ✓ Found {nearbyNgos.length} real NGO(s) nearby!
+                      </span>
+                    )}
                   </p>
                 </div>
                 <button 
@@ -1521,7 +1556,7 @@ const NgoDashboard = () => {
                     boxShadow: "0 4px 6px -1px rgba(239, 68, 68, 0.2)"
                   }}
                 >
-                  Close Tracker
+                  Close Map
                 </button>
               </div>
 
@@ -1534,9 +1569,13 @@ const NgoDashboard = () => {
                 </div>
                 
                 <div style={{ padding: "15px", borderRadius: "12px", background: "#f0fdf4", border: "1px solid #dcfce7", display: "flex", flexDirection: "column", gap: "5px" }}>
-                  <span style={{ color: "#15803d", fontSize: "12px", fontWeight: "bold", textTransform: "uppercase" }}>🏁 NGO Destination</span>
-                  <strong style={{ color: "#16a34a", fontSize: "15px" }}>{ngoProfile.name}</strong>
-                  <span style={{ color: "#14532d", fontSize: "13px" }}>{ngoProfile.address}</span>
+                  <span style={{ color: "#15803d", fontSize: "12px", fontWeight: "bold", textTransform: "uppercase" }}>🏁 Suggested Nearest NGO</span>
+                  <strong style={{ color: "#16a34a", fontSize: "15px" }}>
+                    {(nearbyNgos && nearbyNgos.length > 0) ? nearbyNgos[0].name : ngoProfile.name}
+                  </strong>
+                  <span style={{ color: "#14532d", fontSize: "13px" }}>
+                    {(nearbyNgos && nearbyNgos.length > 0) ? nearbyNgos[0].vicinity : ngoProfile.address}
+                  </span>
                 </div>
 
                 <div style={{ padding: "15px", borderRadius: "12px", background: "#eff6ff", border: "1px solid #dbeafe", display: "flex", flexDirection: "column", justifyContent: "space-between" }}>
@@ -1626,23 +1665,48 @@ const NgoDashboard = () => {
                   </Marker>
 
                   {/* NGO Destination Point Marker */}
-                  <Marker 
-                    position={[ngoCoords.lat, ngoCoords.lng]} 
-                    icon={L.divIcon({ 
-                      className: 'custom-ngo-icon', 
-                      html: "<div style='background:#16a34a; width:36px; height:36px; border-radius:50%; display:flex; justify-content:center; align-items:center; border:2px solid white; box-shadow:0 4px 10px rgba(0,0,0,0.2); animation: pulse-green 1.8s infinite'>🏠</div>", 
-                      iconSize: [36, 36], 
-                      iconAnchor: [18, 18] 
-                    })}
-                  >
-                    <Popup>
-                      <div style={{ fontFamily: "sans-serif", padding: "5px" }}>
-                        <strong style={{ color: "#16a34a", fontSize: "14px" }}>🏠 {ngoProfile.name}</strong>
-                        <div style={{ marginTop: "4px", fontSize: "12px", color: "#64748b" }}>NGO Destination Hub</div>
-                        <div style={{ marginTop: "2px", fontSize: "11px", color: "#94a3b8" }}>📍 {ngoProfile.address}</div>
-                      </div>
-                    </Popup>
-                  </Marker>
+                  {(nearbyNgos && nearbyNgos.length > 0) ? (
+                    nearbyNgos.map((ngo, idx) => (
+                      <Marker 
+                        key={idx}
+                        position={[ngo.lat, ngo.lng]} 
+                        icon={L.divIcon({ 
+                          className: 'custom-ngo-icon', 
+                          html: `<div style='background:${idx === 0 ? '#16a34a' : '#3b82f6'}; width:36px; height:36px; border-radius:50%; display:flex; justify-content:center; align-items:center; border:2px solid white; box-shadow:0 4px 10px rgba(0,0,0,0.2); animation: ${idx === 0 ? 'pulse-green 1.8s infinite' : 'none'}'>🏠</div>`, 
+                          iconSize: [36, 36], 
+                          iconAnchor: [18, 18] 
+                        })}
+                      >
+                        <Popup>
+                          <div style={{ fontFamily: "sans-serif", padding: "5px" }}>
+                            <strong style={{ color: idx === 0 ? "#16a34a" : "#3b82f6", fontSize: "14px" }}>🏠 {ngo.name} {idx === 0 && "(Nearest NGO)"}</strong>
+                            <div style={{ marginTop: "4px", fontSize: "12px", color: "#64748b" }}>Caterer: {mapLocation.donorName}</div>
+                            <div style={{ marginTop: "4px", fontSize: "12px", color: "#64748b" }}>Travel time: {ngo.travelTime || 'Unknown'}</div>
+                            <div style={{ marginTop: "2px", fontSize: "11px", color: "#94a3b8" }}>📍 {ngo.vicinity || ngo.address}</div>
+                          </div>
+                        </Popup>
+                      </Marker>
+                    ))
+                  ) : (
+                    <Marker 
+                      position={[ngoCoords.lat, ngoCoords.lng]} 
+                      icon={L.divIcon({ 
+                        className: 'custom-ngo-icon', 
+                        html: "<div style='background:#16a34a; width:36px; height:36px; border-radius:50%; display:flex; justify-content:center; align-items:center; border:2px solid white; box-shadow:0 4px 10px rgba(0,0,0,0.2); animation: pulse-green 1.8s infinite'>🏠</div>", 
+                        iconSize: [36, 36], 
+                        iconAnchor: [18, 18] 
+                      })}
+                    >
+                      <Popup>
+                        <div style={{ fontFamily: "sans-serif", padding: "5px" }}>
+                          <strong style={{ color: "#16a34a", fontSize: "14px" }}>🏠 {ngoProfile.name}</strong>
+                          <div style={{ marginTop: "4px", fontSize: "12px", color: "#64748b" }}>Caterer: {mapLocation.donorName}</div>
+                          <div style={{ marginTop: "4px", fontSize: "12px", color: "#64748b" }}>NGO Destination Hub</div>
+                          <div style={{ marginTop: "2px", fontSize: "11px", color: "#94a3b8" }}>📍 {ngoProfile.address}</div>
+                        </div>
+                      </Popup>
+                    </Marker>
+                  )}
                   
                   {/* Traversed Neon Orange Path */}
                   {routePoints.length > 0 && (
@@ -1691,7 +1755,7 @@ const NgoDashboard = () => {
                         html: `
                           <div style="display:flex; flex-direction:column; align-items:center; transform: translate(0, -10px);">
                             <div style="background:#ea580c; color:white; padding:4px 8px; border-radius:8px; font-size:10px; font-weight:700; box-shadow:0 4px 12px rgba(0,0,0,0.15); white-space:nowrap; border:1px solid white; margin-bottom: 4px;">
-                              🛵 Swiggy Live (${Math.max(1, Math.round((100 - routeProgress) * (parseDistanceKm(routeDirections?.distance?.text || '10 km') / 100) * 1.5))} mins)
+                              🛵 Live (${Math.max(1, Math.round((100 - routeProgress) * (parseDistanceKm(routeDirections?.distance?.text || '10 km') / 100) * 1.5))} mins)
                             </div>
                             <div style="background:#f97316; width:36px; height:36px; border-radius:50%; display:flex; justify-content:center; align-items:center; border:2px solid white; box-shadow:0 4px 10px rgba(0,0,0,0.2); animation: pulse 1.5s infinite">
                               🛵
@@ -1704,7 +1768,7 @@ const NgoDashboard = () => {
                     >
                       <Popup>
                         <div style={{ fontFamily: "sans-serif", padding: "5px" }}>
-                          <strong style={{ color: "#ea580c" }}>Swiggy Delivery Boy</strong><br/>
+                          <strong style={{ color: "#ea580c" }}>Delivery Partner</strong><br/>
                           Progress: <strong>{routeProgress}% completed</strong><br/>
                           Remaining Dist: <strong>{((100 - routeProgress) * (parseDistanceKm(routeDirections?.distance?.text || '10 km') / 100)).toFixed(1)} km</strong>
                         </div>
@@ -1727,6 +1791,7 @@ const NgoDashboard = () => {
                       <Popup>
                         <div style={{ padding: "5px", fontFamily: "sans-serif", minWidth: "180px" }}>
                           <strong style={{ color: "#2563eb", fontSize: "14px" }}>🏢 {ngo.name}</strong>
+                          <div style={{ marginTop: "4px", fontSize: "12px", color: "#64748b" }}>Caterer: {mapLocation.donorName}</div>
                           <div style={{ margin: "5px 0", fontSize: "12px", color: "#475569" }}>
                             📍 {ngo.address}
                           </div>
