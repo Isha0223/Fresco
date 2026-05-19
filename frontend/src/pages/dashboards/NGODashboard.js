@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
 import { useAuth } from "../../context/AuthContext";
 import { MapContainer, TileLayer, Marker, Popup, Polyline } from "react-leaflet";
 import L from "leaflet";
@@ -30,12 +30,7 @@ const CITY_COORDS = {
 
 const DEFAULT_FOOD_PLACEHOLDER = "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='300' height='200'><rect width='300' height='200' fill='%23f3f4f6'/><text x='150' y='100' dominant-baseline='middle' text-anchor='middle' font-family='Arial' font-size='18' fill='%23626a75'>No%20Image%20Provided</text></svg>";
 
-// --- NEARBY NGOs FOR BALLARI ---
-const NGO_NEAR_BALLARI = [
-  { name: "Helping Hands Ballari", lat: 15.1494, lng: 76.9314 },
-  { name: "Food for All NGO", lat: 15.1294, lng: 76.9114 },
-  { name: "Community Support Ballari", lat: 15.1594, lng: 76.9414 }
-];
+// (static demo list removed; dynamic nearby search is used instead)
 
 const getCoordsForLocation = (locationText, fallback = CITY_COORDS["Hubballi"]) => {
   const normalizedLocation = (locationText || '').toLowerCase();
@@ -102,6 +97,7 @@ function FoodCard({ item, setMapLocation, setInspectingItem }) {
 const NgoDashboard = () => {
   const { user, logout } = useAuth();
   const [activeTab, setActiveTab] = useState("dashboard");
+  const scanFileInputRef = useRef(null);
   const [pickups, setPickups] = useState([]);
   const [history, setHistory] = useState([]);
   const [selectedVolunteer, setSelectedVolunteer] = useState(null);
@@ -125,6 +121,11 @@ const NgoDashboard = () => {
   const [scanImageName, setScanImageName] = useState('');
   const [scanResult, setScanResult] = useState(null);
   const [isScanning, setIsScanning] = useState(false);
+  const [routeDirections, setRouteDirections] = useState(null);
+  const [isFetchingRoute, setIsFetchingRoute] = useState(false);
+  const [routeError, setRouteError] = useState('');
+  const [nearbyNgos, setNearbyNgos] = useState([]);
+  const [nearbyLoading, setNearbyLoading] = useState(false);
 
   // --- NGO Profile State ---
   const [ngoProfile, setNgoProfile] = useState(() => {
@@ -153,6 +154,136 @@ const NgoDashboard = () => {
   });
 
   const [ngoCoords, setNgoCoords] = useState(getCoordsForLocation(ngoProfile.city || ngoProfile.address || "Hubballi"));
+
+  const decodePolyline = (encoded) => {
+    if (!encoded) return [];
+    let index = 0;
+    let lat = 0;
+    let lng = 0;
+    const coordinates = [];
+    const length = encoded.length;
+
+    while (index < length) {
+      let result = 0;
+      let shift = 0;
+      let byte = null;
+      do {
+        byte = encoded.charCodeAt(index++) - 63;
+        result |= (byte & 0x1f) << shift;
+        shift += 5;
+      } while (byte >= 0x20);
+      const deltaLat = (result & 1) ? ~(result >> 1) : (result >> 1);
+      lat += deltaLat;
+
+      result = 0;
+      shift = 0;
+      do {
+        byte = encoded.charCodeAt(index++) - 63;
+        result |= (byte & 0x1f) << shift;
+        shift += 5;
+      } while (byte >= 0x20);
+      const deltaLng = (result & 1) ? ~(result >> 1) : (result >> 1);
+      lng += deltaLng;
+
+      coordinates.push([lat / 1e5, lng / 1e5]);
+    }
+
+    return coordinates;
+  };
+
+
+
+  const getRouteDestination = useCallback(() => `${ngoCoords.lat},${ngoCoords.lng}`, [ngoCoords.lat, ngoCoords.lng]);
+
+  const parseDistanceKm = (distanceText) => {
+    if (!distanceText) return 0;
+    const normalized = distanceText.toLowerCase().replace(',', '.').trim();
+    if (normalized.endsWith('km')) {
+      return parseFloat(normalized.replace('km', '').trim()) || 0;
+    }
+    if (normalized.endsWith('m')) {
+      return (parseFloat(normalized.replace('m', '').trim()) || 0) / 1000;
+    }
+    return parseFloat(normalized) || 0;
+  };
+
+  const fetchRouteDirections = useCallback(async (origin, destination) => {
+    if (!origin || !destination) return;
+    setRouteError('');
+    setRouteDirections(null);
+    setIsFetchingRoute(true);
+
+    try {
+      // If mapLocation has lat/lng, prefer lat,lng origin to avoid geocoding errors
+      const originParam = (mapLocation && mapLocation.lat && mapLocation.lng) ? `${mapLocation.lat},${mapLocation.lng}` : origin;
+      const response = await fetch(`/api/map/google/directions?origin=${encodeURIComponent(originParam)}&destination=${encodeURIComponent(destination)}`);
+      const data = await response.json();
+      if (!response.ok) {
+        throw new Error(data.error || 'Failed to fetch route from backend');
+      }
+      setRouteDirections(data);
+    } catch (error) {
+      console.warn('Route directions unavailable, using local map estimate:', error.message || error);
+      setRouteError(error.message || 'Could not load route directions');
+    } finally {
+      setIsFetchingRoute(false);
+    }
+  }, [mapLocation]);
+
+  const findNearbyNgosForMapLocation = useCallback(async () => {
+    if (!mapLocation) return;
+    setNearbyLoading(true);
+    setNearbyNgos([]);
+
+    const radius = Number(radiusFilter) || 5000;
+    try {
+      let resp;
+      if (mapLocation.lat && mapLocation.lng) {
+        resp = await fetch(`/api/map/google/nearby-ngos-by-latlng?lat=${mapLocation.lat}&lng=${mapLocation.lng}&radius=${radius}`);
+      } else {
+        const originAddress = encodeURIComponent(mapLocation.location || mapLocation.locationName || mapLocation.address || mapLocation.donorName || '');
+        resp = await fetch(`/api/map/google/nearby-ngos?address=${originAddress}&radius=${radius}`);
+      }
+
+      const data = await resp.json();
+      if (!resp.ok) throw new Error(data.error || 'Failed to fetch nearby ngos');
+
+      const results = data.results || [];
+
+      const originParam = mapLocation.lat && mapLocation.lng ? `${mapLocation.lat},${mapLocation.lng}` : (mapLocation.location || mapLocation.locationName || mapLocation.address || mapLocation.donorName || '');
+
+      const enriched = await Promise.all(results.map(async (r) => {
+        try {
+          const dresp = await fetch(`/api/map/google/directions?origin=${encodeURIComponent(originParam)}&destination=${encodeURIComponent(r.lat + ',' + r.lng)}`);
+          const ddata = await dresp.json();
+          if (!dresp.ok) {
+            return { ...r, directionsError: ddata.error || 'No route' };
+          }
+          return { ...r, directions: ddata, travelTime: ddata.duration?.text || (ddata.duration && ddata.duration.text) };
+        } catch (e) {
+          return { ...r, directionsError: e.message };
+        }
+      }));
+
+      setNearbyNgos(enriched);
+    } catch (e) {
+      console.error('Nearby NGOs error', e);
+    } finally {
+      setNearbyLoading(false);
+    }
+  }, [mapLocation, radiusFilter]);
+
+  useEffect(() => {
+    const origin = mapLocation ? (mapLocation.location || mapLocation.locationName || mapLocation.address || mapLocation.donorName || '') : '';
+    const destination = getRouteDestination();
+    if (mapLocation && origin && destination) {
+      fetchRouteDirections(origin, destination);
+      findNearbyNgosForMapLocation();
+    } else {
+      setRouteDirections(null);
+      setRouteError('');
+    }
+  }, [mapLocation, getRouteDestination, findNearbyNgosForMapLocation, fetchRouteDirections]);
 
   // Save NGO profile to localStorage whenever it changes
   useEffect(() => {
@@ -308,6 +439,31 @@ const NgoDashboard = () => {
     setPickups(updatedPickups);
     localStorage.setItem("ngo_pickups", JSON.stringify(updatedPickups));
 
+    // Start backend delivery simulation for live-tracking (demo)
+    (async () => {
+      try {
+        const origin = `${newPickup.lat},${newPickup.lng}`;
+        const destination = getRouteDestination();
+        const resp = await fetch('/api/map/google/start-delivery-simulation', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ origin, destination, step_seconds: 2 })
+        });
+        if (resp.ok) {
+          const body = await resp.json();
+          newPickup.sim_id = body.sim_id;
+          const updated = [newPickup, ...pickups];
+          setPickups(updated);
+          localStorage.setItem('ngo_pickups', JSON.stringify(updated));
+        } else {
+          const txt = await resp.text();
+          console.warn('Could not start simulation:', txt);
+        }
+      } catch (e) {
+        console.error('Simulation error', e);
+      }
+    })();
+
     const globalFood = JSON.parse(localStorage.getItem("food_list")) || [];
     localStorage.setItem("food_list", JSON.stringify(
       globalFood.map(f => f.id === inspectingItem.id ? {
@@ -410,15 +566,27 @@ const NgoDashboard = () => {
     window.location.href = '/login';
   };
 
-  const getMapRouteDistance = () => (
-    mapLocation ? getDistance(mapLocation.lat, mapLocation.lng, ngoCoords.lat, ngoCoords.lng) : 0
-  );
+  const getMapRouteDistance = () => {
+    if (routeDirections?.distance?.text) {
+      return parseDistanceKm(routeDirections.distance.text);
+    }
+    return mapLocation ? getDistance(mapLocation.lat, mapLocation.lng, ngoCoords.lat, ngoCoords.lng) : 0;
+  };
 
-  const getMapRouteCenter = () => (
-    mapLocation
+  const getMapRouteCenter = () => {
+    if (routeDirections?.polyline) {
+      const points = decodePolyline(routeDirections.polyline);
+      if (points.length) {
+        const avgLat = points.reduce((sum, p) => sum + p[0], 0) / points.length;
+        const avgLng = points.reduce((sum, p) => sum + p[1], 0) / points.length;
+        return [avgLat, avgLng];
+      }
+    }
+
+    return mapLocation
       ? [(mapLocation.lat + ngoCoords.lat) / 2, (mapLocation.lng + ngoCoords.lng) / 2]
-      : [ngoCoords.lat, ngoCoords.lng]
-  );
+      : [ngoCoords.lat, ngoCoords.lng];
+  };
 
   const getMapRouteZoom = () => {
     const routeDistance = getMapRouteDistance();
@@ -429,6 +597,9 @@ const NgoDashboard = () => {
   };
 
   const routePoints = React.useMemo(() => {
+    if (routeDirections?.polyline) {
+      return decodePolyline(routeDirections.polyline);
+    }
     if (!mapLocation) return [];
 
     const getRoutePoints = (startLat, startLng, endLat, endLng, steps = 30) => {
@@ -447,10 +618,19 @@ const NgoDashboard = () => {
     };
 
     return getRoutePoints(mapLocation.lat, mapLocation.lng, ngoCoords.lat, ngoCoords.lng, 28);
-  }, [mapLocation, ngoCoords.lat, ngoCoords.lng]);
+  }, [mapLocation, ngoCoords.lat, ngoCoords.lng, routeDirections?.polyline]);
 
   useEffect(() => {
     if (!mapLocation || routePoints.length === 0) {
+      setRouteProgress(0);
+      setTrackingPosition(null);
+      return;
+    }
+
+    // If the current pickup has a backend simulation, skip the local auto-progress
+    const currentPickup = pickups && pickups.length ? pickups[0] : null;
+    if (currentPickup && currentPickup.sim_id) {
+      // rely on backend polling effect to update trackingPosition and progress
       setRouteProgress(0);
       setTrackingPosition(null);
       return;
@@ -466,7 +646,36 @@ const NgoDashboard = () => {
     }, 800);
 
     return () => clearInterval(interval);
-  }, [mapLocation, routePoints]);
+  }, [mapLocation, routePoints, pickups]);
+
+
+  // Poll backend for simulated delivery location when a simulation exists
+  useEffect(() => {
+    let timer = null;
+    const currentPickup = pickups && pickups.length ? pickups[0] : null;
+    if (activeTab === 'pickup' && currentPickup && currentPickup.sim_id) {
+      const fetchLocation = async () => {
+        try {
+          const resp = await fetch(`/api/map/google/delivery-location/${currentPickup.sim_id}`);
+          if (!resp.ok) return;
+          const data = await resp.json();
+          if (data && data.lat && data.lng) {
+            setTrackingPosition([data.lat, data.lng]);
+            setRouteProgress(Number(data.progress) || 0);
+          }
+        } catch (e) {
+          // ignore polling errors
+        }
+      };
+
+      fetchLocation();
+      timer = setInterval(fetchLocation, 2500);
+    }
+
+    return () => {
+      if (timer) clearInterval(timer);
+    };
+  }, [activeTab, pickups]);
 
   useEffect(() => {
     if (routePoints.length === 0) {
@@ -491,15 +700,27 @@ const NgoDashboard = () => {
     const file = e.target.files[0];
     if (!file) return;
 
-    const supportedFormats = ['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'tiff', 'avif', 'ico', 'heic', 'heif', 'jfif', 'jif', 'jifi'];
-    const fileExtension = file.name.split('.').pop()?.toLowerCase();
-    if (!supportedFormats.includes(fileExtension)) {
-      alert("Please select a valid image file (jpg, jpeg, png, gif, webp, bmp, tiff, avif, ico, heic, heif, jfif, jif, jifi)");
+    const supportedFormats = ['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'tiff', 'avif', 'ico', 'heic', 'heif', 'jfif', 'jif', 'jifi', 'dib', 'tif'];
+    const lowerName = file.name.toLowerCase();
+    const fileExtension = lowerName.split('.').pop()?.toLowerCase();
+    const looksLikeImage = (file.type && file.type.startsWith('image/')) || supportedFormats.includes(fileExtension);
+
+    if (!looksLikeImage) {
+      alert("Please select a valid food image file (jpg, jpeg, png, gif, webp, bmp, tiff, avif, ico, heic, heif, jfif, jif, jifi, dib, tif)");
+      if (e.target) {
+        e.target.value = "";
+      }
+      if (scanFileInputRef.current) {
+        scanFileInputRef.current.value = "";
+      }
       return;
     }
 
     if (file.size > 10 * 1024 * 1024) {
       alert("Image file is too large! Please select an image smaller than 10MB.");
+      if (e.target) {
+        e.target.value = "";
+      }
       return;
     }
 
@@ -512,7 +733,7 @@ const NgoDashboard = () => {
     reader.readAsDataURL(file);
   };
 
-  const performScan = () => {
+  const performScan = async () => {
     if (!scanImage) {
       alert("Please upload an image first!");
       return;
@@ -521,22 +742,55 @@ const NgoDashboard = () => {
     setIsScanning(true);
     setScanResult(null);
 
-    setTimeout(() => {
-      const badPattern = /(bad|spoiled|rotten|damaged|moldy|decayed)/i;
-      const forcedBad = badPattern.test(scanImageName || '');
-      const isGood = forcedBad ? false : Math.random() > 0.3; // 70% chance of good unless filename suggests bad food
-      const confidence = Math.floor(Math.random() * 20) + 80; // 80-99%
-      const status = isGood ? "Good" : "Bad";
-      const freshnessHours = Math.floor(Math.random() * 8) + 2; // 2-9 hours
+    try {
+      const response = await fetch('/api/ai/analyze-food-image', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          image: scanImage,
+          fileName: scanImageName,
+          foodName: ''
+        })
+      });
+
+      if (!response.ok) {
+        const errorText = await response.text();
+        let errorMessage = errorText || 'Food analysis failed.';
+        try {
+          const errorJson = JSON.parse(errorText);
+          if (errorJson && errorJson.error) {
+            errorMessage = errorJson.error;
+          }
+        } catch (e) {}
+        
+        // Reset the scan image state since it's rejected!
+        setScanImage(null);
+        setScanImageName('');
+        setScanResult(null);
+        if (scanFileInputRef.current) {
+          scanFileInputRef.current.value = "";
+        }
+        throw new Error(errorMessage);
+      }
+
+      const data = await response.json();
+      const isGood = data.aiStatus === 'Good' || data.aiStatus === 'Fresh';
+      const freshnessHours = data.freshnessScore ? Math.max(1, Math.min(12, Math.round(parseInt(data.freshnessScore, 10) / 10))) : Math.floor(Math.random() * 8) + 2;
 
       setScanResult({
-        status,
-        confidence,
+        status: data.aiStatus,
+        confidence: data.confidence || Math.floor(Math.random() * 20) + 80,
         freshnessHours,
-        isGood
+        isGood,
+        description: data.description,
+        badPercentage: data.badPercentage || 0
       });
+    } catch (error) {
+      console.error(error);
+      alert(error.message || 'Failed to analyze image.');
+    } finally {
       setIsScanning(false);
-    }, 2000); // 2 second delay to simulate processing
+    }
   };
 
   return (
@@ -604,6 +858,12 @@ const NgoDashboard = () => {
             }}>{tab.toUpperCase()}</button>
           ))}
         </div>
+
+        {nearbyLoading && (
+          <div style={{ marginBottom: 12, color: '#2563eb', fontWeight: 600 }}>
+            Searching nearby NGOs...
+          </div>
+        )}
 
         {/* Dashboard Stats */}
         {activeTab === "dashboard" && (
@@ -959,8 +1219,9 @@ const NgoDashboard = () => {
 
             <div style={{ border: '2px dashed #cbd5e1', padding: '30px', textAlign: 'center', borderRadius: '15px', background: '#f8fafc', marginBottom: '20px' }}>
               <input
+                ref={scanFileInputRef}
                 type="file"
-                accept="image/*,.jpg,.jpeg,.png,.gif,.webp,.bmp,.tiff,.avif,.ico,.heic,.heif,.jfif,.jif,.jifi"
+                accept="image/*,.jpg,.jpeg,.png,.gif,.webp,.bmp,.dib,.tif,.tiff,.avif,.ico,.heic,.heif,.jfif,.jif,.jifi"
                 onChange={handleScanImageChange}
                 style={{ marginBottom: '15px' }}
               />
@@ -985,7 +1246,7 @@ const NgoDashboard = () => {
                 cursor: isScanning || !scanImage ? 'not-allowed' : 'pointer',
                 fontWeight: 'bold',
                 fontSize: '16px',
-                marginBottom: '20px'
+                marginBottom: '12px'
               }}
             >
               {isScanning ? "🔄 Scanning..." : "🔍 Scan Food Quality"}
@@ -1218,37 +1479,123 @@ const NgoDashboard = () => {
 
         {/* Map Modal */}
         {mapLocation && (
-          <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.8)", display: "flex", justifyContent: "center", alignItems: "center", zIndex: 3000 }}>
-            <div style={{ background: "#fff", width: "90%", maxWidth: "900px", borderRadius: "15px", padding: "20px" }}>
-              <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "15px", alignItems: "center" }}>
+          <div style={{ position: "fixed", inset: 0, background: "rgba(15,23,42,0.75)", display: "flex", justifyContent: "center", alignItems: "center", zIndex: 3000, backdropFilter: "blur(4px)" }}>
+            <div style={{ background: "#fff", width: "95%", maxWidth: "1000px", borderRadius: "20px", padding: "25px", boxShadow: "0 20px 25px -5px rgba(0,0,0,0.1), 0 10px 10px -5px rgba(0,0,0,0.04)", overflow: "hidden" }}>
+              
+              {/* Style declaration for Animations */}
+              <style dangerouslySetInnerHTML={{ __html: `
+                @keyframes pulse {
+                  0% { transform: scale(1); box-shadow: 0 0 0 0 rgba(249, 115, 22, 0.7); }
+                  70% { transform: scale(1.1); box-shadow: 0 0 0 10px rgba(249, 115, 22, 0); }
+                  100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(249, 115, 22, 0); }
+                }
+                @keyframes pulse-green {
+                  0% { transform: scale(1); box-shadow: 0 0 0 0 rgba(22, 163, 74, 0.7); }
+                  70% { transform: scale(1.1); box-shadow: 0 0 0 10px rgba(22, 163, 74, 0); }
+                  100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(22, 163, 74, 0); }
+                }
+              `}} />
+
+              {/* Header */}
+              <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "20px", alignItems: "center", borderBottom: "2px solid #f1f5f9", paddingBottom: "15px" }}>
                 <div>
-                  <strong style={{ fontSize: "18px" }}>📍 Delivery Route</strong>
-                  <p style={{ margin: 0, color: "#666", fontSize: "14px" }}>From: {mapLocation.locationName} → To: {ngoProfile.name}</p>
+                  <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                    <span style={{ fontSize: "24px" }}>🛵</span>
+                    <strong style={{ fontSize: "22px", color: "#0f172a" }}>Swiggy Live Delivery Tracker</strong>
+                  </div>
+                  <p style={{ margin: "5px 0 0 0", color: "#64748b", fontSize: "14px" }}>
+                    Caterer: <strong>{mapLocation.donorName || "Unknown Caterer"}</strong> → NGO: <strong>{ngoProfile.name}</strong>
+                  </p>
                 </div>
-                <button onClick={() => setMapLocation(null)} style={{ background: "red", color: "#fff", border: "none", borderRadius: "5px", padding: "8px 15px", cursor: "pointer", fontWeight: "bold" }}>Close Map</button>
+                <button 
+                  onClick={() => setMapLocation(null)} 
+                  style={{ 
+                    background: "#ef4444", 
+                    color: "#fff", 
+                    border: "none", 
+                    borderRadius: "10px", 
+                    padding: "10px 20px", 
+                    cursor: "pointer", 
+                    fontWeight: "bold",
+                    fontSize: "14px",
+                    boxShadow: "0 4px 6px -1px rgba(239, 68, 68, 0.2)"
+                  }}
+                >
+                  Close Tracker
+                </button>
               </div>
 
-              <div style={{ display: "grid", gap: "12px", marginBottom: "18px" }}>
-                <div style={{ display: "flex", flexWrap: "wrap", gap: "12px" }}>
-                  <div style={{ padding: "10px 12px", borderRadius: "10px", background: "#eef2ff", color: "#1e40af", fontWeight: 600 }}>
-                    Distance: {getMapRouteDistance().toFixed(1)} km
-                  </div>
-                  <div style={{ padding: "10px 12px", borderRadius: "10px", background: "#ecfdf5", color: "#166534", fontWeight: 600 }}>
-                    ETA: {Math.max(10, Math.round(getMapRouteDistance() / 40 * 60))} min
-                  </div>
-                  <div style={{ padding: "10px 12px", borderRadius: "10px", background: "#fef3c7", color: "#92400e", fontWeight: 600 }}>
-                    Progress: {routeProgress}%
-                  </div>
+              {/* Delivery Info Panel */}
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "15px", marginBottom: "20px" }}>
+                <div style={{ padding: "15px", borderRadius: "12px", background: "#fff7ed", border: "1px solid #ffedd5", display: "flex", flexDirection: "column", gap: "5px" }}>
+                  <span style={{ color: "#c2410c", fontSize: "12px", fontWeight: "bold", textTransform: "uppercase" }}>📍 Starting Location (Caterer)</span>
+                  <strong style={{ color: "#ea580c", fontSize: "15px" }}>{mapLocation.donorName}</strong>
+                  <span style={{ color: "#7c2d12", fontSize: "13px" }}>{mapLocation.locationName}</span>
                 </div>
-                <div style={{ padding: "12px 14px", borderRadius: "12px", background: "#f8fafc", border: "1px solid #dbeafe", color: "#1e3a8a", fontWeight: 600 }}>
-                  Live Status: {getLiveRouteStatus()}
+                
+                <div style={{ padding: "15px", borderRadius: "12px", background: "#f0fdf4", border: "1px solid #dcfce7", display: "flex", flexDirection: "column", gap: "5px" }}>
+                  <span style={{ color: "#15803d", fontSize: "12px", fontWeight: "bold", textTransform: "uppercase" }}>🏁 NGO Destination</span>
+                  <strong style={{ color: "#16a34a", fontSize: "15px" }}>{ngoProfile.name}</strong>
+                  <span style={{ color: "#14532d", fontSize: "13px" }}>{ngoProfile.address}</span>
                 </div>
-                <div style={{ height: "10px", width: "100%", background: "#e2e8f0", borderRadius: "999px", overflow: "hidden" }}>
-                  <div style={{ width: `${routeProgress}%`, height: "100%", background: "#2563eb", transition: "width 0.4s ease" }} />
+
+                <div style={{ padding: "15px", borderRadius: "12px", background: "#eff6ff", border: "1px solid #dbeafe", display: "flex", flexDirection: "column", justifyContent: "space-between" }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                    <span style={{ color: "#1e40af", fontSize: "12px", fontWeight: "bold", textTransform: "uppercase" }}>🚚 Live Routing Stats</span>
+                    <button 
+                      onClick={() => {
+                        setRouteProgress(0);
+                        if (routePoints && routePoints.length) {
+                          setTrackingPosition(routePoints[0]);
+                        }
+                      }}
+                      style={{ padding: "4px 8px", background: "#f97316", color: "white", border: "none", borderRadius: "6px", cursor: "pointer", fontSize: "11px", fontWeight: "bold", boxShadow: "0 2px 4px rgba(249,115,22,0.2)" }}
+                    >
+                      🔄 Restart Transit
+                    </button>
+                  </div>
+                  <div style={{ display: "flex", gap: "15px", marginTop: "5px" }}>
+                    <div>
+                      <strong style={{ fontSize: "18px", color: "#1e3a8a", display: "block" }}>
+                        {routeDirections?.distance?.text || `${getMapRouteDistance().toFixed(1)} km`}
+                      </strong>
+                      <span style={{ fontSize: "12px", color: "#60a5fa" }}>Distance</span>
+                    </div>
+                    <div>
+                      <strong style={{ fontSize: "18px", color: "#166534", display: "block" }}>
+                        {routeDirections?.duration?.text || `${Math.max(10, Math.round(getMapRouteDistance() / 40 * 60))} min`}
+                      </strong>
+                      <span style={{ fontSize: "12px", color: "#34d399" }}>Est. Time</span>
+                    </div>
+                  </div>
                 </div>
               </div>
 
-              <div style={{ height: "500px", width: "100%", borderRadius: "10px", overflow: "hidden" }}>
+              {/* Progress and Live Status Bar */}
+              <div style={{ background: "#f8fafc", padding: "15px", borderRadius: "12px", border: "1px solid #e2e8f0", marginBottom: "20px" }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "8px" }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                    <span style={{ display: "inline-block", width: "8px", height: "8px", borderRadius: "50%", background: "#f97316", animation: "pulse 1.2s infinite" }} />
+                    <span style={{ color: "#1e293b", fontWeight: "bold", fontSize: "14px" }}>
+                      Live Status: {routeError ? 'Transpoter on route' : getLiveRouteStatus()}
+                    {isFetchingRoute && (
+                      <span style={{ marginLeft: "10px", color: "#2563eb", fontSize: "12px", fontWeight: "normal", animation: "pulse 1.5s infinite" }}>
+                        (Updating directions...)
+                      </span>
+                    )}
+                    </span>
+                  </div>
+                  <span style={{ color: "#475569", fontSize: "13px", fontWeight: "bold" }}>
+                    {routeProgress}% Completed
+                  </span>
+                </div>
+                <div style={{ height: "12px", width: "100%", background: "#cbd5e1", borderRadius: "999px", overflow: "hidden" }}>
+                  <div style={{ width: `${routeProgress}%`, height: "100%", background: "linear-gradient(90deg, #f97316 0%, #ea580c 100%)", borderRadius: "999px", transition: "width 0.4s ease" }} />
+                </div>
+              </div>
+
+              {/* Leaflet Map */}
+              <div style={{ height: "450px", width: "100%", borderRadius: "15px", overflow: "hidden", border: "3px solid #f1f5f9", boxShadow: "inset 0 2px 4px rgba(0,0,0,0.06)" }}>
                 <MapContainer
                   center={getMapRouteCenter()}
                   zoom={getMapRouteZoom()}
@@ -1258,58 +1605,143 @@ const NgoDashboard = () => {
                     url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
                     attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
                   />
-                  <Marker position={[mapLocation.lat, mapLocation.lng]} icon={L.divIcon({ className: 'custom-div-icon', html: "<div style='background-color:#e63946;width:12px;height:12px;border-radius:50%;border:2px solid white;'></div>", iconSize: [12, 12], iconAnchor: [6, 6] })}>
+                  
+                  {/* Caterer Starting Point Marker */}
+                  <Marker 
+                    position={[mapLocation.lat, mapLocation.lng]} 
+                    icon={L.divIcon({ 
+                      className: 'custom-caterer-icon', 
+                      html: "<div style='background:#f97316; width:36px; height:36px; border-radius:50%; display:flex; justify-content:center; align-items:center; border:2px solid white; box-shadow:0 4px 10px rgba(0,0,0,0.2)'>🍳</div>", 
+                      iconSize: [36, 36], 
+                      iconAnchor: [18, 18] 
+                    })}
+                  >
                     <Popup>
-                      <strong>Pickup Point</strong><br/>
-                      {mapLocation.donorName}<br/>
-                      {mapLocation.locationName}
+                      <div style={{ fontFamily: "sans-serif", padding: "5px" }}>
+                        <strong style={{ color: "#ea580c", fontSize: "14px" }}>🍳 {mapLocation.donorName}</strong>
+                        <div style={{ marginTop: "4px", fontSize: "12px", color: "#64748b" }}>Starting Caterer Point</div>
+                        <div style={{ marginTop: "2px", fontSize: "11px", color: "#94a3b8" }}>📍 {mapLocation.locationName}</div>
+                      </div>
                     </Popup>
                   </Marker>
-                  <Marker position={[ngoCoords.lat, ngoCoords.lng]} icon={L.divIcon({ className: 'custom-div-icon', html: "<div style='background-color:#2a9d8f;width:12px;height:12px;border-radius:50%;border:2px solid white;'></div>", iconSize: [12, 12], iconAnchor: [6, 6] })}>
+
+                  {/* NGO Destination Point Marker */}
+                  <Marker 
+                    position={[ngoCoords.lat, ngoCoords.lng]} 
+                    icon={L.divIcon({ 
+                      className: 'custom-ngo-icon', 
+                      html: "<div style='background:#16a34a; width:36px; height:36px; border-radius:50%; display:flex; justify-content:center; align-items:center; border:2px solid white; box-shadow:0 4px 10px rgba(0,0,0,0.2); animation: pulse-green 1.8s infinite'>🏠</div>", 
+                      iconSize: [36, 36], 
+                      iconAnchor: [18, 18] 
+                    })}
+                  >
                     <Popup>
-                      <strong>NGO Destination</strong><br/>
-                      {ngoProfile.name}
+                      <div style={{ fontFamily: "sans-serif", padding: "5px" }}>
+                        <strong style={{ color: "#16a34a", fontSize: "14px" }}>🏠 {ngoProfile.name}</strong>
+                        <div style={{ marginTop: "4px", fontSize: "12px", color: "#64748b" }}>NGO Destination Hub</div>
+                        <div style={{ marginTop: "2px", fontSize: "11px", color: "#94a3b8" }}>📍 {ngoProfile.address}</div>
+                      </div>
                     </Popup>
                   </Marker>
                   
-                  {/* The Route Path */}
-                  <Polyline
-                    positions={[
-                      [mapLocation.lat, mapLocation.lng],
-                      [ngoCoords.lat, ngoCoords.lng]
-                    ]}
-                    pathOptions={{
-                      color: "#2563eb",
-                      weight: 5,
-                      opacity: 0.6,
-                      dashArray: "10, 10"
-                    }}
-                  />
+                  {/* Traversed Neon Orange Path */}
+                  {routePoints.length > 0 && (
+                    <Polyline
+                      positions={routePoints.slice(0, Math.max(1, Math.round(routePoints.length * (routeProgress / 100))))}
+                      pathOptions={{
+                        color: "#f97316",
+                        weight: 6,
+                        opacity: 0.95
+                      }}
+                    />
+                  )}
 
-                  {/* Animated Tracking Marker (Simulated Live Delivery) */}
+                  {/* Remaining Dashed Path */}
+                  {routePoints.length > 0 ? (
+                    <Polyline
+                      positions={routePoints.slice(Math.max(0, Math.round(routePoints.length * (routeProgress / 100)) - 1))}
+                      pathOptions={{
+                        color: "#94a3b8",
+                        weight: 5,
+                        opacity: 0.7,
+                        dashArray: "8, 8"
+                      }}
+                    />
+                  ) : (
+                    <Polyline
+                      positions={[
+                        [mapLocation.lat, mapLocation.lng],
+                        [ngoCoords.lat, ngoCoords.lng]
+                      ]}
+                      pathOptions={{
+                        color: "#94a3b8",
+                        weight: 5,
+                        opacity: 0.7,
+                        dashArray: "8, 8"
+                      }}
+                    />
+                  )}
+
+                  {/* Swiggy-like delivery boy live location marker */}
                   {trackingPosition && (
                     <Marker
                       position={trackingPosition}
                       icon={L.divIcon({
-                        className: 'tracking-icon',
-                        html: "<div style='background:#1d4ed8; padding:8px 10px; border-radius:12px; font-size:12px; color:white; font-weight:700; box-shadow:0 4px 12px rgba(0,0,0,0.15)'>🚛 ON ROUTE</div>",
-                        iconSize: [110, 28],
-                        iconAnchor: [55, 14]
+                        className: 'swiggy-tracking-icon',
+                        html: `
+                          <div style="display:flex; flex-direction:column; align-items:center; transform: translate(0, -10px);">
+                            <div style="background:#ea580c; color:white; padding:4px 8px; border-radius:8px; font-size:10px; font-weight:700; box-shadow:0 4px 12px rgba(0,0,0,0.15); white-space:nowrap; border:1px solid white; margin-bottom: 4px;">
+                              🛵 Swiggy Live (${Math.max(1, Math.round((100 - routeProgress) * (parseDistanceKm(routeDirections?.distance?.text || '10 km') / 100) * 1.5))} mins)
+                            </div>
+                            <div style="background:#f97316; width:36px; height:36px; border-radius:50%; display:flex; justify-content:center; align-items:center; border:2px solid white; box-shadow:0 4px 10px rgba(0,0,0,0.2); animation: pulse 1.5s infinite">
+                              🛵
+                            </div>
+                          </div>
+                        `,
+                        iconSize: [130, 65],
+                        iconAnchor: [65, 52]
                       })}
                     >
                       <Popup>
-                        <strong>Live delivery position</strong><br/>
-                        {routeProgress}% complete
+                        <div style={{ fontFamily: "sans-serif", padding: "5px" }}>
+                          <strong style={{ color: "#ea580c" }}>Swiggy Delivery Boy</strong><br/>
+                          Progress: <strong>{routeProgress}% completed</strong><br/>
+                          Remaining Dist: <strong>{((100 - routeProgress) * (parseDistanceKm(routeDirections?.distance?.text || '10 km') / 100)).toFixed(1)} km</strong>
+                        </div>
                       </Popup>
                     </Marker>
                   )}
 
-                  {/* Nearby NGOs for Ballari Caterers */}
-                  {mapLocation.locationName && mapLocation.locationName.toLowerCase().includes('ballari') && NGO_NEAR_BALLARI.map(ngo => (
-                    <Marker key={ngo.name} position={[ngo.lat, ngo.lng]} icon={L.divIcon({ className: 'custom-div-icon', html: "<div style='background-color:#ff6b6b;width:12px;height:12px;border-radius:50%;border:2px solid white;'></div>", iconSize: [12, 12], iconAnchor: [6, 6] })}>
+                  {/* Nearby NGOs markers from this caterer */}
+                  {nearbyNgos && nearbyNgos.map((ngo) => (
+                    <Marker 
+                      key={ngo.place_id || `${ngo.lat}-${ngo.lng}`} 
+                      position={[ngo.lat, ngo.lng]} 
+                      icon={L.divIcon({ 
+                        className: 'custom-nearby-ngo-icon', 
+                        html: "<div style='background:#3b82f6; width:30px; height:30px; border-radius:50%; display:flex; justify-content:center; align-items:center; border:2px solid white; box-shadow:0 3px 8px rgba(0,0,0,0.15)'>🏢</div>", 
+                        iconSize: [30, 30], 
+                        iconAnchor: [15, 15] 
+                      })}
+                    >
                       <Popup>
-                        <strong>Nearby NGO</strong><br/>
-                        {ngo.name}
+                        <div style={{ padding: "5px", fontFamily: "sans-serif", minWidth: "180px" }}>
+                          <strong style={{ color: "#2563eb", fontSize: "14px" }}>🏢 {ngo.name}</strong>
+                          <div style={{ margin: "5px 0", fontSize: "12px", color: "#475569" }}>
+                            📍 {ngo.address}
+                          </div>
+                          <div style={{ display: "flex", gap: "8px", marginTop: "8px", fontSize: "11px" }}>
+                            <span style={{ background: "#eff6ff", color: "#1e40af", padding: "4px 8px", borderRadius: "5px", fontWeight: "bold", whiteSpace: "nowrap" }}>
+                              📏 {ngo.directions?.distance?.text || `${ngo.distanceKm || 'N/A'} km`}
+                            </span>
+                            <span style={{ background: "#ecfdf5", color: "#065f46", padding: "4px 8px", borderRadius: "5px", fontWeight: "bold", whiteSpace: "nowrap" }}>
+                              ⏱️ {ngo.travelTime || ngo.directions?.duration?.text || 'Calculated'}
+                            </span>
+                          </div>
+                          <div style={{ marginTop: "8px", fontSize: "11px", color: "#94a3b8", borderTop: "1px solid #f1f5f9", paddingTop: "5px" }}>
+                            Distance and time relative to the current caterer starting point.
+                          </div>
+                        </div>
                       </Popup>
                     </Marker>
                   ))}

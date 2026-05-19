@@ -12,6 +12,11 @@ from PIL import Image, ImageOps, ImageStat
 ai_bp = Blueprint('ai', __name__)
 
 
+OPENAI_API_KEY = os.environ.get('OPENAI_API_KEY') or os.environ.get('OPENAI_KEY') or 'local'
+OPENAI_MODEL = os.environ.get('OPENAI_MODEL') or 'gpt-4o-mini'
+OPENAI_BASE_URL = os.environ.get('OPENAI_BASE_URL') or 'http://localhost:1234/v1/chat/completions'
+
+
 def _decode_data_url(image_base64):
     if not image_base64 or ',' not in image_base64:
         return None, "jpg"
@@ -38,6 +43,115 @@ def _decode_data_url(image_base64):
     file_ext = re.sub(r'[^a-z0-9]+', '', file_ext) or "jpg"
 
     return base64.b64decode(encoded, validate=True), file_ext
+
+
+def _image_mime_type(file_ext):
+    mapping = {
+        'jpg': 'image/jpeg',
+        'jpeg': 'image/jpeg',
+        'png': 'image/png',
+        'webp': 'image/webp',
+        'gif': 'image/gif',
+        'bmp': 'image/bmp',
+        'tif': 'image/tiff',
+        'tiff': 'image/tiff',
+        'avif': 'image/avif',
+        'ico': 'image/vnd.microsoft.icon',
+        'heic': 'image/heic',
+        'heif': 'image/heif',
+    }
+    return mapping.get(file_ext.lower(), 'image/jpeg')
+
+
+def _parse_openai_response_text(text):
+    if not text:
+        return None
+    text = text.strip()
+    try:
+        return json.loads(text)
+    except Exception:
+        match = re.search(r'(\{.*\})', text, re.DOTALL)
+        if match:
+            try:
+                return json.loads(match.group(1))
+            except Exception:
+                pass
+    return None
+
+
+def _analyze_with_openai_vision(image_content, file_ext, filename_hint=""):
+    if not OPENAI_API_KEY:
+        return None
+
+    try:
+        mime_type = _image_mime_type(file_ext)
+        image_b64 = base64.b64encode(image_content).decode('ascii')
+        data_url = f"data:{mime_type};base64,{image_b64}"
+        prompt = (
+            "Analyze this image and return only a JSON object with the following keys: "
+            "isFood, aiStatus, badPercentage, freshnessScore, description. isFood should be a boolean indicating if the image is actually food or drink. "
+            "aiStatus should be either 'Good' or 'Bad'. "
+            "badPercentage should be an integer between 0 and 100. freshnessScore should be a percentage string like '85%'. "
+            "Describe whether the image appears to be a fresh meal, spoiled food, or a non-food item."
+        )
+
+        payload = {
+            'model': OPENAI_MODEL,
+            'input': [
+                {
+                    'role': 'user',
+                    'content': [
+                        {'type': 'input_text', 'text': prompt},
+                        {'type': 'input_image', 'image_url': data_url}
+                    ]
+                }
+            ]
+        }
+
+        request_data = json.dumps(payload).encode('utf-8')
+        request = urllib.request.Request(
+            OPENAI_BASE_URL,
+            data=request_data,
+            headers={
+                'Authorization': f'Bearer {OPENAI_API_KEY}',
+                'Content-Type': 'application/json'
+            }
+        )
+
+        with urllib.request.urlopen(request, timeout=30) as response:
+            raw = response.read().decode('utf-8')
+            result = json.loads(raw)
+
+        output_texts = []
+        for item in result.get('output', []):
+            if isinstance(item, dict):
+                content = item.get('content', [])
+                if isinstance(content, list):
+                    for piece in content:
+                        if isinstance(piece, dict) and piece.get('type') == 'output_text':
+                            output_texts.append(piece.get('text', ''))
+                        elif isinstance(piece, dict) and piece.get('text'):
+                            output_texts.append(piece['text'])
+            elif isinstance(item, str):
+                output_texts.append(item)
+
+        output_text = '\n'.join(output_texts).strip() or result.get('output_text', '')
+        parsed = _parse_openai_response_text(output_text)
+        if parsed:
+            return parsed
+
+        # If the model returned a structured output field, attempt to parse it too
+        if isinstance(result.get('output', []), list):
+            for item in result['output']:
+                if isinstance(item, dict) and item.get('type') == 'output_text':
+                    parsed = _parse_openai_response_text(item.get('text', ''))
+                    if parsed:
+                        return parsed
+
+    except Exception as exc:
+        print(f"[WARNING] OpenAI Vision analysis failed: {exc}")
+
+    return None
 
 
 def _score_food_image(image_content):
@@ -194,6 +308,99 @@ def _score_food_image(image_content):
     }
 
 
+SUPPORTED_FOOD_IMAGE_EXTENSIONS = {
+    "jpg", "jpeg", "jfif", "jifi", "pjpeg", "pjp", "png", "webp",
+    "gif", "bmp", "dib", "tif", "tiff", "avif", "ico", "heic", "heif"
+}
+
+NON_FOOD_FILENAME_PATTERN = re.compile(r"\b(receipt|invoice|document|paper|form|ticket|note|contract|letter|statement|page|text|id|passport|scan|memo|car|bike|shoe|laptop|phone|keyboard|mouse|monitor|desk|chair|person|selfie|dress|shirt|pant|bag|dog|cat|tree|flower|house|building|street|toy|book|pen|pencil|glass|cup|fork|spoon|knife|bed|pillow|lamp|bulb|battery|tool|hammer|paint|wood|metal|stone|rock|plastic|cardboard)\b", re.I)
+FOOD_FILENAME_HINT_PATTERN = re.compile(r"\b(food|meal|fruit|vegetable|salad|pizza|burger|rice|curry|paneer|dal|roti|chapati|bread|pasta|cake|soup|sandwich|dish|steak|chicken|fish|noodle|biryani|taco|cheese|apple|banana|mango|sweet|dessert)\b", re.I)
+
+
+def _is_likely_food_image(image_content, filename_hint=""):
+    filename_hint = (filename_hint or "").lower()
+
+    try:
+        image = Image.open(io.BytesIO(image_content))
+        image = ImageOps.exif_transpose(image).convert("RGB")
+    except Exception:
+        return False, "The uploaded file is not a valid image."
+
+    # Convert to OpenCV / numpy representation for advanced computer vision checks
+    import numpy as np
+    import cv2
+
+    img_np = np.array(image)
+    h, w, c = img_np.shape
+    total_pixels = h * w
+
+    # 1. Convert to HSV for saturation and brightness metrics
+    img_cv = cv2.cvtColor(img_np, cv2.COLOR_RGB2BGR)
+    hsv = cv2.cvtColor(img_cv, cv2.COLOR_BGR2HSV)
+    h_channel, s_channel, v_channel = hsv[:,:,0], hsv[:,:,1], hsv[:,:,2]
+
+    mean_sat = np.mean(s_channel)
+    mean_val = np.mean(v_channel)
+
+    # Color/saturation metric check removed as AI scanner now strictly handles food vs non-food based on vision.
+
+
+    # Old heuristic text and stationery checks removed since OpenAI Vision will handle this.
+
+
+    # 5. Color complexity check using thumbnail
+    img_thumb = image.resize((100, 100))
+    thumb_pixels = list(img_thumb.getdata())
+    thumb_total = len(thumb_pixels)
+
+    unique_colors = len(set(thumb_pixels))
+
+    from collections import Counter
+    color_counts = Counter(thumb_pixels)
+    most_common_color, most_common_count = color_counts.most_common(1)[0]
+    most_common_ratio = most_common_count / thumb_total
+
+    if most_common_ratio > 0.35:
+        return False, "This image looks like a digital icon, loading spinner, or logo. Please upload a real photograph of food."
+
+    if unique_colors < 350:
+        return False, "This image lacks the color variation and texture complexity of a real food photograph."
+
+    if FOOD_FILENAME_HINT_PATTERN.search(filename_hint):
+        return True, None
+
+    pixels = list(image.getdata())
+    total = max(len(pixels), 1)
+    bright_white_pixels = 0
+    low_saturation_pixels = 0
+    colored_pixels = 0
+
+    for r, g, b in pixels:
+        max_c = max(r, g, b)
+        min_c = min(r, g, b)
+        saturation = max_c - min_c
+
+        if r > 230 and g > 230 and b > 230:
+            bright_white_pixels += 1
+        if saturation < 28:
+            low_saturation_pixels += 1
+        if saturation >= 40 and max_c > 80:
+            colored_pixels += 1
+
+    white_ratio = bright_white_pixels / total
+    low_saturation_ratio = low_saturation_pixels / total
+    color_ratio = colored_pixels / total
+
+    if white_ratio > 0.72 and low_saturation_ratio > 0.68:
+        return False, "The image looks like a bright paper/document scan rather than food."
+    if color_ratio < 0.08 and low_saturation_ratio > 0.70:
+        return False, "The image lacks the color variation expected in food photography."
+    if low_saturation_ratio > 0.80 and white_ratio > 0.55:
+        return False, "The uploaded image is too flat and pale, likely not a food item."
+
+    return True, None
+
+
 # Existing chatbot endpoint
 @ai_bp.route('/chat', methods=['POST'])
 def chatbot_response():
@@ -201,6 +408,17 @@ def chatbot_response():
     # Logic: Integrate with OpenAI/Gemini or a local NLP model
     bot_reply = f"You said: {user_message}. How can I help with your order?"
     return jsonify({"reply": bot_reply})
+
+
+@ai_bp.route('/analyze-food-image', methods=['GET'])
+def analyze_food_image_info():
+    return jsonify({
+        "status": "ok",
+        "description": "Food image analysis endpoint. Send a POST request with image data to receive freshness and quality analysis.",
+        "supported_formats": sorted(list(SUPPORTED_FOOD_IMAGE_EXTENSIONS)),
+        "instructions": "POST JSON { image: '<data_url>', fileName: '<filename>', foodName: '<optional food name>' }",
+    })
+
 
 # New food image analysis endpoint
 @ai_bp.route('/analyze-food-image', methods=['POST'])
@@ -227,6 +445,7 @@ def analyze_food_image():
         if 'image' in request.files:
             image_file = request.files['image']
             food_name = request.form.get('foodName', 'Unknown Food')
+            filename_hint = image_file.filename or ''
             # Save file directly
             filename = f"{uuid.uuid4()}_{image_file.filename}"
             image_path = os.path.join(SCANS_DIR, filename)
@@ -241,103 +460,166 @@ def analyze_food_image():
     if image_base64 and ',' in image_base64:
         try:
             image_data, file_ext = _decode_data_url(image_base64)
+            if file_ext not in SUPPORTED_FOOD_IMAGE_EXTENSIONS:
+                return jsonify({'error': f'Unsupported image format: {file_ext}'}), 400
             image_content = image_data # Use for hashing
             filename = f"scan_{uuid.uuid4().hex[:8]}.{file_ext}"
             image_path = os.path.join(SCANS_DIR, filename)
             with open(image_path, "wb") as f:
                 f.write(image_data)
+            filename_hint = filename_hint or filename
         except Exception as e:
             print(f"[WARNING] Could not save base64 image: {e}")
-            image_content = image_base64.encode('utf-8')
+            return jsonify({'error': 'Could not decode the uploaded image.'}), 400
     elif 'image_content' not in locals():
-        image_content = food_name.encode('utf-8') # Fallback
+        return jsonify({'error': 'No valid image content provided.'}), 400
+
+    # Validate that the image appears to be food
+    food_ok, food_reason = _is_likely_food_image(image_content, filename_hint)
+    if not food_ok:
+        return jsonify({'error': food_reason}), 422
+
+    # If OpenAI Vision is configured, use it to augment the analysis.
+    openai_result = None
+    if OPENAI_API_KEY:
+        openai_result = _analyze_with_openai_vision(image_content, file_ext, f"{food_name} {filename_hint}")
+        if openai_result and isinstance(openai_result, dict):
+            is_food = openai_result.get('isFood')
+            if is_food is False or str(is_food).strip().lower() == 'false':
+                return jsonify({'error': 'The uploaded image is not a food or drink item.'}), 422
+            
+            description = openai_result.get('description', '').lower()
+            if 'non-food' in description or 'not a food' in description or 'not food' in description:
+                return jsonify({'error': 'The uploaded image is not a food or drink item.'}), 422
 
     # ------------------ VISUAL STATUS DETECTION ------------------
     # Create a hash of the image content to ensure SAME image = SAME saved signature.
     img_hash = hashlib.md5(image_content).hexdigest()
     visual = _score_food_image(image_content)
-    
-    # Heuristic 1: Check for spoilage keywords in name/file name (Admin override).
-    bad_keywords = ['rotten', 'rooten', 'bad', 'spoiled', 'stale', 'smelly', 'old', 'fungus', 'mold', 'mould', 'decay']
-    good_keywords = [
-        'fresh', 'good', 'healthy', 'clean', 'safe',
-        'curry', 'rice', 'biryani', 'dal', 'paneer', 'roti', 'chapati',
-        'bread', 'pasta', 'salad', 'soup', 'noodles', 'idli', 'dosa',
-        'meal', 'food'
-    ]
-    text_to_check = f"{food_name} {filename_hint}".lower()
-    is_bad_by_name = any(word in text_to_check for word in bad_keywords)
-    is_good_by_name = any(word in text_to_check for word in good_keywords)
-    
-    # Heuristic 2: Inspect the actual image pixels for rot/mold colored areas.
-    if is_bad_by_name:
-        is_bad = True
-        bad_percent = max(70, visual["bad_percent"])
-        reason = "spoilage keyword was provided"
-    elif is_good_by_name and visual["spoilage_score"] < 24:
-        is_bad = False
-        bad_percent = min(10, visual["bad_percent"])
-        reason = "good food keyword with no visible spoilage"
-    else:
-        has_fresh_food_colors = (
-            visual["fresh_ratio"] >= 0.16
-            or visual["center_fresh_ratio"] >= 0.18
-            or visual["light_fresh_ratio"] >= 0.18
-            or visual["center_light_fresh_ratio"] >= 0.20
-        )
-        strong_fresh_center = (
-            visual["center_fresh_ratio"] + visual["center_light_fresh_ratio"]
-        ) >= 0.22
-        black_rot_signal = visual["black_ratio"] >= 0.04 or visual["center_black_ratio"] >= 0.08
-        brown_decay_signal = visual["brown_ratio"] >= 0.18 or visual["center_brown_ratio"] >= 0.24
-        mold_signal = (
-            (visual["green_ratio"] >= 0.16 or visual["center_green_ratio"] >= 0.16)
-            and not has_fresh_food_colors
-        )
-        heavy_decay_signal = (
-            visual["brown_ratio"] >= 0.40
-            and visual["center_brown_ratio"] >= 0.30
-            and not has_fresh_food_colors
-        )
 
-        is_bad = (black_rot_signal and brown_decay_signal) or mold_signal or heavy_decay_signal
-        if strong_fresh_center and visual["center_brown_ratio"] < 0.70 and visual["center_green_ratio"] < 0.16:
-            is_bad = False
-        if (
-            visual["center_fresh_ratio"] >= 0.25
-            and visual["center_black_ratio"] < 0.15
-            and visual["center_green_ratio"] < 0.12
-        ):
-            is_bad = False
-        if has_fresh_food_colors and visual["black_ratio"] < 0.04 and visual["center_black_ratio"] < 0.08:
-            is_bad = False
-        bad_percent = visual["bad_percent"] if is_bad else min(12, visual["bad_percent"])
-        reason = visual["reason"]
+    if openai_result and isinstance(openai_result, dict):
+        ai_status = openai_result.get('aiStatus') or openai_result.get('status') or openai_result.get('ai_status')
+        bad_percent = int(openai_result.get('badPercentage') or openai_result.get('bad_percent') or 0)
+        freshness_score = str(openai_result.get('freshnessScore') or openai_result.get('freshness_score') or '')
+        description = openai_result.get('description') or openai_result.get('reason') or ''
 
-    ai_status = "Bad" if is_bad else "Good"
-    freshness_score = f"{100 - bad_percent}%"
-    
-    if is_bad:
-        description = f"AI Analysis: Spoilage detected in {food_name}. Main signal: {reason}. Quality degradation is at {bad_percent}%."
+        if ai_status:
+            is_bad = str(ai_status).strip().lower() in ['bad', 'spoiled', 'rotten', 'not good']
+            if 'good' in str(ai_status).strip().lower() and not is_bad:
+                is_bad = False
+            if 'fresh' in str(ai_status).strip().lower():
+                is_bad = False
+
+            if bad_percent < 0:
+                bad_percent = 0
+            if bad_percent > 100:
+                bad_percent = 100
+
+            if not freshness_score:
+                freshness_score = f"{max(2, min(99, 100 - bad_percent))}%"
+
+            if not description:
+                description = f"OpenAI Vision suggests the item is {'bad' if is_bad else 'good'} with {freshness_score} freshness."
+
+            ai_status = 'Bad' if is_bad else 'Good'
+        else:
+            ai_status = None
     else:
-        description = f"AI Analysis: The {food_name} appears good. No strong spoilage pattern was detected. Freshness Score: {100 - bad_percent}%."
+        ai_status = None
+        bad_percent = None
+        freshness_score = None
+        description = None
+
+    if ai_status is None:
+        # Heuristic 1: Check for spoilage keywords in name/file name (Admin override).
+        bad_keywords = ['rotten', 'rooten', 'bad', 'spoiled', 'stale', 'smelly', 'old', 'fungus', 'mold', 'mould', 'decay']
+        good_keywords = [
+            'fresh', 'good', 'healthy', 'clean', 'safe',
+            'curry', 'rice', 'biryani', 'dal', 'paneer', 'roti', 'chapati',
+            'bread', 'pasta', 'salad', 'soup', 'noodles', 'idli', 'dosa',
+            'meal', 'food'
+        ]
+        text_to_check = f"{food_name} {filename_hint}".lower()
+        is_bad_by_name = any(word in text_to_check for word in bad_keywords)
+        is_good_by_name = any(word in text_to_check for word in good_keywords)
+        
+        # Heuristic 2: Inspect the actual image pixels for rot/mold colored areas.
+        if is_bad_by_name:
+            is_bad = True
+            bad_percent = max(70, visual["bad_percent"])
+            reason = "spoilage keyword was provided"
+        elif is_good_by_name and visual["spoilage_score"] < 24:
+            is_bad = False
+            bad_percent = min(10, visual["bad_percent"])
+            reason = "good food keyword with no visible spoilage"
+        else:
+            has_fresh_food_colors = (
+                visual["fresh_ratio"] >= 0.16
+                or visual["center_fresh_ratio"] >= 0.18
+                or visual["light_fresh_ratio"] >= 0.18
+                or visual["center_light_fresh_ratio"] >= 0.20
+            )
+            strong_fresh_center = (
+                visual["center_fresh_ratio"] + visual["center_light_fresh_ratio"]
+            ) >= 0.22
+            black_rot_signal = visual["black_ratio"] >= 0.04 or visual["center_black_ratio"] >= 0.08
+            brown_decay_signal = visual["brown_ratio"] >= 0.18 or visual["center_brown_ratio"] >= 0.24
+            mold_signal = (
+                (visual["green_ratio"] >= 0.16 or visual["center_green_ratio"] >= 0.16)
+                and not has_fresh_food_colors
+            )
+            heavy_decay_signal = (
+                visual["brown_ratio"] >= 0.40
+                and visual["center_brown_ratio"] >= 0.30
+                and not has_fresh_food_colors
+            )
+
+            is_bad = (black_rot_signal and brown_decay_signal) or mold_signal or heavy_decay_signal
+            if strong_fresh_center and visual["center_brown_ratio"] < 0.70 and visual["center_green_ratio"] < 0.16:
+                is_bad = False
+            if (
+                visual["center_fresh_ratio"] >= 0.25
+                and visual["center_black_ratio"] < 0.15
+                and visual["center_green_ratio"] < 0.12
+            ):
+                is_bad = False
+            if has_fresh_food_colors and visual["black_ratio"] < 0.04 and visual["center_black_ratio"] < 0.08:
+                is_bad = False
+            bad_percent = visual["bad_percent"] if is_bad else min(12, visual["bad_percent"])
+            reason = visual["reason"]
+
+        ai_status = "Bad" if is_bad else "Good"
+        freshness_score = f"{100 - bad_percent}%"
+        
+        if is_bad:
+            description = f"AI Analysis: Spoilage detected in {food_name}. Main signal: {reason}. Quality degradation is at {bad_percent}%."
+        else:
+            description = f"AI Analysis: The {food_name} appears good. No strong spoilage pattern was detected. Freshness Score: {100 - bad_percent}%."
+    else:
+        if not freshness_score:
+            freshness_score = f"{max(2, min(99, 100 - bad_percent))}%"
+        if not description:
+            description = f"AI Analysis: The {food_name} appears {'bad' if ai_status.lower() == 'bad' else 'good'}."
 
     # ------------------ SAVE TO MONGODB ------------------
-    try:
-        scan_data = {
-            "food_name": food_name,
-            "ai_status": ai_status,
-            "bad_percentage": bad_percent,
-            "freshness_score": freshness_score,
-            "description": description,
-            "timestamp": datetime.utcnow(),
-            "image_hash": img_hash,
-            "image_path": filename if 'filename' in locals() else None,
-            "visual_reason": reason
-        }
-        ai_scans_collection.insert_one(scan_data)
-    except Exception as e:
-        print(f"[ERROR] MongoDB save failed: {e}")
+    if ai_scans_collection is not None:
+        try:
+            scan_data = {
+                "food_name": food_name,
+                "ai_status": ai_status,
+                "bad_percentage": bad_percent,
+                "freshness_score": freshness_score,
+                "description": description,
+                "timestamp": datetime.utcnow(),
+                "image_hash": img_hash,
+                "image_path": filename if 'filename' in locals() else None,
+                "visual_reason": reason
+            }
+            ai_scans_collection.insert_one(scan_data)
+        except Exception as e:
+            print(f"[ERROR] MongoDB save failed: {e}")
+    else:
+        print("[INFO] MongoDB offline. Skipping MongoDB AI scan logging.")
 
     return jsonify({
         'aiStatus': ai_status,

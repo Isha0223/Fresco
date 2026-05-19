@@ -32,6 +32,8 @@ except Exception as e:
     users_collection = None
     food_collection = None
     pickups_collection = None
+    ai_scans_collection = None
+    donations_collection = None
 
 # --- Verification Logic (Runs only when executing this file directly) ---
 if __name__ == "__main__":

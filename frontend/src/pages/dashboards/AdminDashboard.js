@@ -1,8 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import './AdminDashboard.css';
 import { Bar } from 'react-chartjs-2';
-import L from 'leaflet';
-import 'leaflet/dist/leaflet.css';
 import {
   Chart as ChartJS, CategoryScale, LinearScale, PointElement, LineElement,
   BarElement, ArcElement, Title, Tooltip, Legend, Filler, RadialLinearScale
@@ -15,15 +13,8 @@ ChartJS.register(
   ArcElement, Title, Tooltip, Legend, Filler, RadialLinearScale
 );
 
-// Fix Leaflet marker icon paths in React
-delete L.Icon.Default.prototype._getIconUrl;
-L.Icon.Default.mergeOptions({
-  iconRetinaUrl: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.7.1/images/marker-icon-2x.png',
-  iconUrl: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.7.1/images/marker-icon.png',
-  shadowUrl: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.7.1/images/marker-shadow.png',
-});
-
 // Removed local LoginSignupPage to use global AuthContext
+
 
 // --- MAIN SYSTEM ---
 const AdminDashboard = () => {
@@ -59,6 +50,7 @@ const AdminDashboard = () => {
   const [showNotifs, setShowNotifs] = useState(false);
   const analysisInFlightRef = useRef(false);
   const ngoStatsLoadedRef = useRef(false);
+  const fileInputRef = useRef(null);
 
   // --- HELPER FUNCTIONS (MUST BE DEFINED BEFORE STATE THAT USES THEM) ---
   const CITY_COORDS = {
@@ -332,7 +324,7 @@ const AdminDashboard = () => {
 
     // Validate file type
     const supportedImageExtensions = [
-      'jpg', 'jpeg', 'jfif', 'jifi', 'pjpeg', 'pjp', 'png', 'webp', 'gif', 'bmp',
+      'jpg', 'jpeg', 'jfif', 'jifi', 'jif', 'pjpeg', 'pjp', 'png', 'webp', 'gif', 'bmp',
       'dib', 'tif', 'tiff', 'avif', 'ico', 'heic', 'heif'
     ];
     const fileExtension = file.name.split('.').pop()?.toLowerCase();
@@ -342,6 +334,7 @@ const AdminDashboard = () => {
       jpeg: 'image/jpeg',
       jfif: 'image/jpeg',
       jifi: 'image/jpeg',
+      jif: 'image/jpeg',
       pjpeg: 'image/jpeg',
       pjp: 'image/jpeg',
       png: 'image/png',
@@ -359,12 +352,18 @@ const AdminDashboard = () => {
 
     if (!looksLikeImage) {
       alert("Please select a valid image file!");
+      if (e.target) {
+        e.target.value = "";
+      }
       return;
     }
 
     // Validate file size (limit to 5MB to avoid localStorage issues)
     if (file.size > 5 * 1024 * 1024) {
       alert("Image file is too large! Please select an image smaller than 5MB.");
+      if (e.target) {
+        e.target.value = "";
+      }
       return;
     }
 
@@ -431,8 +430,34 @@ const AdminDashboard = () => {
       });
 
       if (!response.ok) {
-        const errorBody = await response.text();
-        throw new Error(`API error ${response.status}: ${errorBody}`);
+        const errorText = await response.text();
+        let errorMessage = errorText || 'Failed to analyze image';
+        try {
+          const errorJson = JSON.parse(errorText);
+          if (errorJson && errorJson.error) {
+            errorMessage = errorJson.error;
+          }
+        } catch (e) {}
+        
+        // Clear/Reject the non-food image from state and file input!
+        if (!isRescan) {
+          setSelectedImage(null);
+          setImageBase64(null);
+          setUploadedFileName('');
+          setNewDonation(prev => ({
+            ...prev,
+            aiStatus: null,
+            freshnessScore: null,
+            badPercentage: null,
+            description: '',
+            freshnessHours: ''
+          }));
+          if (fileInputRef.current) {
+            fileInputRef.current.value = "";
+          }
+        }
+        
+        throw new Error(errorMessage);
       }
 
       const data = await response.json();
@@ -466,6 +491,7 @@ const AdminDashboard = () => {
       setIsAnalyzing(false);
     }
   };
+  
 
   const handleFoodSubmit = (e) => {
     e.preventDefault();
@@ -1014,7 +1040,7 @@ const AdminDashboard = () => {
               <form onSubmit={handleFoodSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '15px' }}>
 
                 <div style={{ border: '2px dashed #cbd5e1', padding: '20px', textAlign: 'center', borderRadius: '12px', background: '#f8fafc' }}>
-                  <input type="file" accept="image/*,.jpg,.jpeg,.jfif,.jifi,.pjpeg,.pjp,.png,.webp,.gif,.bmp,.dib,.tif,.tiff,.avif,.ico,.heic,.heif" onChange={handleImageChange} style={{ marginBottom: '10px' }} />
+                  <input ref={fileInputRef} type="file" accept="image/*,.jpg,.jpeg,.jfif,.jifi,.pjpeg,.pjp,.png,.webp,.gif,.bmp,.dib,.tif,.tiff,.avif,.ico,.heic,.heif" onChange={handleImageChange} style={{ marginBottom: '10px' }} />
                   {selectedImage && <img src={selectedImage} alt="Preview" style={{ width: '180px', borderRadius: '8px', display: 'block', margin: '10px auto', boxShadow: '0 4px 10px rgba(0,0,0,0.1)' }} />}
                   <button type="button" onClick={() => simulateAIAnalysis(false)} disabled={isAnalyzing} style={{ padding: '10px 20px', cursor: 'pointer', background: '#0f172a', color: '#fff', border: 'none', borderRadius: '8px', fontWeight: '600' }}>
                     {isAnalyzing ? "Analyzing..." : "📸 Scan Food with AI"}
@@ -1061,6 +1087,10 @@ const AdminDashboard = () => {
 
                 <input type="text" placeholder="Restaurant/Caterer Name" value={newDonation.donorName} onChange={e => setNewDonation({ ...newDonation, donorName: e.target.value })} required style={{ padding: '12px', borderRadius: '8px', border: '1px solid #cbd5e1', width: '100%' }} />
                 <input type="text" placeholder="From where the food is present" value={newDonation.location} onChange={e => setNewDonation({ ...newDonation, location: e.target.value })} required style={{ padding: '12px', borderRadius: '8px', border: '1px solid #cbd5e1' }} />
+
+                {/* Nearby search button removed from Admin UI */}
+
+                
 
                 <div
                   style={{

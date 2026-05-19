@@ -38,9 +38,13 @@ def register():
     try:
         db.session.add(new_user)
         db.session.commit()
+    except Exception as e:
+        db.session.rollback()
+        return jsonify({"message": "Database error", "details": str(e)}), 500
         
-        # ✅ Sync with MongoDB for AI Image Scanning & Logistics
-        if users_collection is not None:
+    # ✅ Sync with MongoDB for AI Image Scanning & Logistics (non-blocking fallback)
+    if users_collection is not None:
+        try:
             users_collection.update_one(
                 {"email": new_user.email},
                 {"$set": {
@@ -53,10 +57,8 @@ def register():
                 }},
                 upsert=True
             )
-            
-    except Exception as e:
-        db.session.rollback()
-        return jsonify({"message": "Database error", "details": str(e)}), 500
+        except Exception as mongo_err:
+            print(f"[WARNING] MongoDB user sync failed during registration: {mongo_err}")
         
     return jsonify({"message": "User registered successfully", "user": {"id": new_user.id, "name": new_user.name, "role": new_user.role}}), 201
 
@@ -78,25 +80,28 @@ def login():
     
     # 2. Secondary Auth: Fallback to MongoDB (Migration logic for legacy users)
     if not user and users_collection is not None:
-        legacy_user = users_collection.find_one({"email": email})
-        if legacy_user:
-            # Check password using legacy Bcrypt (previously used in app.py)
-            stored_hash = legacy_user.get('password')
-            try:
-                if bcrypt.checkpw(password.encode('utf-8'), stored_hash.encode('utf-8')):
-                    # MIGRATION: User exists in Mongo but not SQL. Create SQL record.
-                    user = User(
-                        name=legacy_user.get('name', email.split('@')[0]),
-                        email=email,
-                        role=legacy_user.get('role', 'User'),
-                        status='Active'
-                    )
-                    user.set_password(password) # Re-hash with Werkzeug
-                    db.session.add(user)
-                    db.session.commit()
-                    print(f"[MIGRATION] User {email} migrated from Mongo to SQL successfully.")
-            except Exception as e:
-                print(f"[ERROR] Legacy login failed for {email}: {e}")
+        try:
+            legacy_user = users_collection.find_one({"email": email})
+            if legacy_user:
+                # Check password using legacy Bcrypt (previously used in app.py)
+                stored_hash = legacy_user.get('password')
+                try:
+                    if bcrypt.checkpw(password.encode('utf-8'), stored_hash.encode('utf-8')):
+                        # MIGRATION: User exists in Mongo but not SQL. Create SQL record.
+                        user = User(
+                            name=legacy_user.get('name', email.split('@')[0]),
+                            email=email,
+                            role=legacy_user.get('role', 'User'),
+                            status='Active'
+                        )
+                        user.set_password(password) # Re-hash with Werkzeug
+                        db.session.add(user)
+                        db.session.commit()
+                        print(f"[MIGRATION] User {email} migrated from Mongo to SQL successfully.")
+                except Exception as e:
+                    print(f"[ERROR] Legacy login failed for {email}: {e}")
+        except Exception as mongo_err:
+            print(f"[WARNING] MongoDB query failed during login fallback: {mongo_err}")
 
     # 3. Final Verification
     is_authenticated = False
@@ -175,17 +180,20 @@ def reset_password():
     user = User.query.filter_by(email=email).first()
 
     if not user and users_collection is not None:
-        legacy_user = users_collection.find_one({"email": email})
-        if legacy_user:
-            user = User(
-                name=legacy_user.get('name', email.split('@')[0]),
-                email=email,
-                phone=legacy_user.get('phone'),
-                role=legacy_user.get('role', 'User'),
-                username=legacy_user.get('username', email.split('@')[0]),
-                status=legacy_user.get('status', 'Active')
-            )
-            db.session.add(user)
+        try:
+            legacy_user = users_collection.find_one({"email": email})
+            if legacy_user:
+                user = User(
+                    name=legacy_user.get('name', email.split('@')[0]),
+                    email=email,
+                    phone=legacy_user.get('phone'),
+                    role=legacy_user.get('role', 'User'),
+                    username=legacy_user.get('username', email.split('@')[0]),
+                    status=legacy_user.get('status', 'Active')
+                )
+                db.session.add(user)
+        except Exception as mongo_err:
+            print(f"[WARNING] MongoDB query failed during password reset fallback: {mongo_err}")
 
     if not user:
         return jsonify({"message": "No account found with this email"}), 404
@@ -193,8 +201,12 @@ def reset_password():
     try:
         user.set_password(password)
         db.session.commit()
+    except Exception as e:
+        db.session.rollback()
+        return jsonify({"message": "Database error", "details": str(e)}), 500
 
-        if users_collection is not None:
+    if users_collection is not None:
+        try:
             users_collection.update_one(
                 {"email": user.email},
                 {"$set": {
@@ -207,8 +219,7 @@ def reset_password():
                 }},
                 upsert=True
             )
+        except Exception as mongo_err:
+            print(f"[WARNING] MongoDB user sync failed during password reset: {mongo_err}")
 
-        return jsonify({"message": "Password reset successfully. You can now sign in with your new password."}), 200
-    except Exception as e:
-        db.session.rollback()
-        return jsonify({"message": "Database error", "details": str(e)}), 500
+    return jsonify({"message": "Password reset successfully. You can now sign in with your new password."}), 200

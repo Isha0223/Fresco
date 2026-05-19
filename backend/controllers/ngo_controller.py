@@ -205,7 +205,13 @@ def get_ngo_stats():
     from database import users_collection
     try:
         # Fetch NGOs from MongoDB
-        mongo_ngos = list(users_collection.find({"role": "NGO"}))
+        mongo_ngos = []
+        if users_collection is not None:
+            try:
+                mongo_ngos = list(users_collection.find({"role": "NGO"}))
+            except Exception as mongo_err:
+                print(f"[WARNING] MongoDB NGO query failed: {mongo_err}. Falling back to SQL user database.")
+                mongo_ngos = []
         
         # If no NGOs in Mongo, try SQL as fallback (for legacy data)
         if not mongo_ngos:

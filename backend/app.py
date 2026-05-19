@@ -6,6 +6,12 @@ from flask_migrate import Migrate
 from pymongo import MongoClient
 import bcrypt   # ✅ added
 
+try:
+    from dotenv import load_dotenv
+    load_dotenv()
+except ImportError:
+    pass
+
 # Import SQLAlchemy db and models
 from models import db
 import models
@@ -79,17 +85,20 @@ def create_app():
         user = models.User.query.filter_by(email=email).first()
 
         if not user and users_collection is not None:
-            legacy_user = users_collection.find_one({"email": email})
-            if legacy_user:
-                user = models.User(
-                    name=legacy_user.get('name', email.split('@')[0]),
-                    email=email,
-                    phone=legacy_user.get('phone'),
-                    role=legacy_user.get('role', 'User'),
-                    username=legacy_user.get('username', email.split('@')[0]),
-                    status=legacy_user.get('status', 'Active')
-                )
-                db.session.add(user)
+            try:
+                legacy_user = users_collection.find_one({"email": email})
+                if legacy_user:
+                    user = models.User(
+                        name=legacy_user.get('name', email.split('@')[0]),
+                        email=email,
+                        phone=legacy_user.get('phone'),
+                        role=legacy_user.get('role', 'User'),
+                        username=legacy_user.get('username', email.split('@')[0]),
+                        status=legacy_user.get('status', 'Active')
+                    )
+                    db.session.add(user)
+            except Exception as mongo_err:
+                print(f"[WARNING] MongoDB query failed in fallback reset-password: {mongo_err}")
 
         if not user:
             return jsonify({"message": "No account found with this email"}), 404
@@ -97,8 +106,12 @@ def create_app():
         try:
             user.set_password(password)
             db.session.commit()
+        except Exception as e:
+            db.session.rollback()
+            return jsonify({"message": "Database error", "details": str(e)}), 500
 
-            if users_collection is not None:
+        if users_collection is not None:
+            try:
                 users_collection.update_one(
                     {"email": user.email},
                     {"$set": {
@@ -111,11 +124,11 @@ def create_app():
                     }},
                     upsert=True
                 )
+            except Exception as mongo_err:
+                print(f"[WARNING] MongoDB user sync failed in fallback reset-password: {mongo_err}")
 
-            return jsonify({"message": "Password reset successfully. You can now sign in with your new password."}), 200
-        except Exception as e:
-            db.session.rollback()
-            return jsonify({"message": "Database error", "details": str(e)}), 500
+        return jsonify({"message": "Password reset successfully. You can now sign in with your new password."}), 200
+
 
     # ------------------ AUTH ROUTES (MongoDB) ------------------
 
